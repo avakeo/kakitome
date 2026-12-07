@@ -34,6 +34,12 @@ export async function setNow(stub: DurableObjectStub<import("./Board").Board>, n
 
 export const ORIGIN = "http://localhost:5173";
 
+/** テストの設定トークン。設定トークンは 32 文字以上でないと使えない。 */
+export function setupTokenFor(name: string): string {
+  return `${name}-setup-token-0123456789abcdefghij`;
+}
+export const SETUP_TOKEN = setupTokenFor("test");
+
 /** 設定トークンを差し替える（サーバーに新しい設定トークンを入れたのと同じ）。 */
 export async function setSetupToken(
   stub: DurableObjectStub<import("./Board").Board>,

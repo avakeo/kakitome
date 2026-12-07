@@ -1,17 +1,26 @@
 import { describe, expect, it } from "vitest";
 import { createAuthenticator } from "./test-authenticator";
-import { boardAt, expectOk, MINUTE, ORIGIN, setNow, setSetupToken, T0 } from "./test-helpers";
+import {
+  boardAt,
+  expectOk,
+  MINUTE,
+  ORIGIN,
+  SETUP_TOKEN,
+  setNow,
+  setSetupToken,
+  T0,
+} from "./test-helpers";
 
 type Stub = Awaited<ReturnType<typeof boardAt>>;
 type Authenticator = Awaited<ReturnType<typeof createAuthenticator>>;
 
 async function setUp(name: string, options: Parameters<typeof createAuthenticator>[0] = {}) {
   const board = await boardAt(name, T0);
-  await setSetupToken(board, "token");
+  await setSetupToken(board, SETUP_TOKEN);
   const authenticator = await createAuthenticator(options);
-  const creation = expectOk(await board.setupOptions({ token: "token" }));
+  const creation = expectOk(await board.setupOptions({ token: SETUP_TOKEN }));
   const response = await authenticator.register(creation.options, ORIGIN);
-  expectOk(await board.setupVerify({ token: "token", response, label: "Mac" }));
+  expectOk(await board.setupVerify({ token: SETUP_TOKEN, response, label: "Mac" }));
   return { board, authenticator };
 }
 

@@ -71,6 +71,9 @@ export type SetupOptionsResult =
   | Locked
   | { ok: false; error: "invalid-token" };
 
+/** 設定トークンの最低の長さ。openssl rand -base64 32 で作ると 44 文字になる。 */
+export const MIN_SETUP_TOKEN_LENGTH = 32;
+
 export type Locked = { ok: false; error: "locked"; retryAt: number };
 
 export type LoginResult =
@@ -461,7 +464,9 @@ export class Board extends DurableObject<Env> {
   /** 設定トークンが入っていて、渡されたものと同じで、まだ使っていなければ、そのハッシュを返す。 */
   private async usableSetupTokenHash(token: unknown): Promise<string | null> {
     const expected = this.setupToken();
-    if (!expected || typeof token !== "string" || token === "") return null;
+    // 短い設定トークンは総当たりに弱いので、入っていても使わない
+    if (!expected || expected.length < MIN_SETUP_TOKEN_LENGTH) return null;
+    if (typeof token !== "string" || token === "") return null;
     const [given, wanted] = await Promise.all([hashToken(token), hashToken(expected)]);
     if (given !== wanted) return null;
     const used = this.ctx.storage.sql

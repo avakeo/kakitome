@@ -2,10 +2,10 @@ import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { createAuthenticator } from "../board/test-authenticator";
-import { ORIGIN } from "../board/test-helpers";
+import { ORIGIN, setupTokenFor } from "../board/test-helpers";
 import { boardStub } from "./board";
 
-const TOKEN = "route-setup-token";
+const TOKEN = setupTokenFor("route-setup");
 
 function post(path: string, body: unknown) {
   return exports.default.fetch(`${ORIGIN}${path}`, {

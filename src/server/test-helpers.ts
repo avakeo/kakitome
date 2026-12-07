@@ -1,7 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { createAuthenticator } from "../board/test-authenticator";
-import { ORIGIN } from "../board/test-helpers";
+import { ORIGIN, setupTokenFor } from "../board/test-helpers";
 import { boardStub } from "./board";
 
 export { ORIGIN };
@@ -23,8 +23,9 @@ export function cookieOf(res: Response): string {
   return (res.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
 }
 
-/** 設定トークンで最初のパスキーを登録し、パスキーとログインした Cookie を返す。 */
-export async function registerFirstPasskey(token = "server-test-token") {
+/** 設定トークンで最初のパスキーを登録し、パスキーとログインした Cookie を返す。name ごとに別の設定トークンを使う。 */
+export async function registerFirstPasskey(name = "server-test") {
+  const token = setupTokenFor(name);
   await runInDurableObject(boardStub(env), (instance) => {
     instance.setupToken = () => token;
   });

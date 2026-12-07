@@ -8,11 +8,13 @@ import {
   newId,
   ORIGIN,
   setSetupToken,
+  setupTokenFor,
   T0,
   unwrap,
 } from "./test-helpers";
 
-const TOKEN = "setup-token-1";
+const TOKEN = setupTokenFor("setup-1");
+const TOKEN_2 = setupTokenFor("setup-2");
 
 type Stub = Awaited<ReturnType<typeof boardAt>>;
 
@@ -73,6 +75,17 @@ describe("設定トークンで最初のパスキーを登録する（T-32）", 
     expect(await board.setupOptions({ token: "" })).toEqual({ ok: false, error: "invalid-token" });
   });
 
+  it("AC-8-6 サーバーの設定トークンが 32 文字未満なら、正しく入れても登録できない", async () => {
+    const short = "a".repeat(31);
+    const board = await boardWithToken("setup-short", short);
+    expect(await board.setupOptions({ token: short })).toEqual({
+      ok: false,
+      error: "invalid-token",
+    });
+    await setSetupToken(board, "a".repeat(32));
+    expect((await board.setupOptions({ token: "a".repeat(32) })).ok).toBe(true);
+  });
+
   it("AC-8-7 新しい設定トークンで登録し直すと、それまでのパスキー、セッション、回復コードはすべて無効になる。項目は消えない", async () => {
     const board = await boardWithToken("setup-reset");
     const first = await register(board);
@@ -80,8 +93,8 @@ describe("設定トークンで最初のパスキーを登録する（T-32）", 
     const other = await board.createSession("iPhone");
     const item = unwrap(await board.addText({ id: newId(T0), slot: 0, body: "残る" }));
 
-    await setSetupToken(board, "setup-token-2");
-    const second = await register(board, "setup-token-2");
+    await setSetupToken(board, TOKEN_2);
+    const second = await register(board, TOKEN_2);
     if (!second.result.ok) throw new Error(second.result.error);
 
     expect(await board.authenticate(first.result.token)).toBeNull();

@@ -2,15 +2,24 @@ import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { hashRecoveryCode } from "./recovery";
 import { createAuthenticator } from "./test-authenticator";
-import { boardAt, expectOk, MINUTE, ORIGIN, setNow, setSetupToken, T0 } from "./test-helpers";
+import {
+  boardAt,
+  expectOk,
+  MINUTE,
+  ORIGIN,
+  SETUP_TOKEN,
+  setNow,
+  setSetupToken,
+  T0,
+} from "./test-helpers";
 
 async function setUp(name: string) {
   const board = await boardAt(name, T0);
-  await setSetupToken(board, "token");
+  await setSetupToken(board, SETUP_TOKEN);
   const authenticator = await createAuthenticator();
-  const creation = expectOk(await board.setupOptions({ token: "token" }));
+  const creation = expectOk(await board.setupOptions({ token: SETUP_TOKEN }));
   const response = await authenticator.register(creation.options, ORIGIN);
-  const setup = expectOk(await board.setupVerify({ token: "token", response, label: "Mac" }));
+  const setup = expectOk(await board.setupVerify({ token: SETUP_TOKEN, response, label: "Mac" }));
   return { board, setup };
 }
 
