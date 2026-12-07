@@ -125,3 +125,15 @@ button.link {
   cursor: pointer;
   color: inherit;
 }
+
+.notice {
+  position: fixed;
+  left: 50%;
+  bottom: 1.5rem;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.4rem 1rem;
+  border-radius: 999px;
+  background: CanvasText;
+  color: Canvas;
+}

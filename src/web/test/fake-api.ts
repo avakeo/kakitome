@@ -19,6 +19,7 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
       });
       return { ok: true as const, value: item };
     }),
+    consumeItem: vi.fn(async () => ({ ok: true as const, value: { consumed: true } })),
     ...overrides,
   };
 }

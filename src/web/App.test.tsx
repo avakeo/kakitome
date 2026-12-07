@@ -125,3 +125,65 @@ describe("App でテキストを追加する（T-62）", () => {
     expect(screen.getAllByRole("listitem")[0]?.textContent).toContain(body);
   });
 });
+
+describe("App でコピーする（T-64）", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    setVisibility("visible");
+  });
+
+  function clipboard() {
+    return { writeText: vi.fn(async (_text: string) => {}) };
+  }
+
+  it("AC-4-1 コピーボタンを押すと、その文字がクリップボードに入り、「コピーしました」と出る", async () => {
+    const board = clipboard();
+    const { sync } = fakeSync({ seq: 1, items: [textItem({ body: "写す" })] });
+    render(<App sync={sync} api={fakeApi()} clipboard={board} />);
+    fireEvent.click(await screen.findByRole("button", { name: "コピー" }));
+
+    expect(await screen.findByText("コピーしました")).toBeTruthy();
+    expect(board.writeText).toHaveBeenCalledWith("写す");
+  });
+
+  it("AC-2-8 折りたたんでいても、全文をコピーする", async () => {
+    const board = clipboard();
+    const long = "1\n2\n3\n4\n5\n6\n7";
+    const { sync } = fakeSync({ seq: 1, items: [textItem({ body: long })] });
+    render(<App sync={sync} api={fakeApi()} clipboard={board} />);
+    fireEvent.click(await screen.findByRole("button", { name: "コピー" }));
+    await waitFor(() => expect(board.writeText).toHaveBeenCalledWith(long));
+  });
+
+  it("AC-6-4 1 回コピーで消える項目は、コピーしたら消し、画面からも消える", async () => {
+    const api = fakeApi();
+    const item = textItem({ id: "once-1", body: "一度だけ", lifetime: "once" });
+    const { sync } = fakeSync({ seq: 1, items: [item] });
+    render(<App sync={sync} api={api} clipboard={clipboard()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "コピー" }));
+
+    await waitFor(() => expect(api.consumeItem).toHaveBeenCalledWith("once-1"));
+    await waitFor(() => expect(screen.queryByText("一度だけ")).toBeNull());
+  });
+
+  it("AC-6-4 ほかの寿命の項目では、コピーしても消さない", async () => {
+    const api = fakeApi();
+    const { sync } = fakeSync({ seq: 1, items: [textItem({ body: "残る" })] });
+    render(<App sync={sync} api={api} clipboard={clipboard()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "コピー" }));
+    await screen.findByText("コピーしました");
+    expect(api.consumeItem).not.toHaveBeenCalled();
+    expect(screen.getByText("残る")).toBeTruthy();
+  });
+
+  it("クリップボードに書けなかったときは、そう出して、1 回コピーの項目も消さない", async () => {
+    const api = fakeApi();
+    const board = { writeText: vi.fn(async () => Promise.reject(new Error("denied"))) };
+    const item = textItem({ body: "一度だけ", lifetime: "once" });
+    const { sync } = fakeSync({ seq: 1, items: [item] });
+    render(<App sync={sync} api={api} clipboard={board} />);
+    fireEvent.click(await screen.findByRole("button", { name: "コピー" }));
+    expect(await screen.findByText("コピーできませんでした")).toBeTruthy();
+    expect(api.consumeItem).not.toHaveBeenCalled();
+  });
+});
