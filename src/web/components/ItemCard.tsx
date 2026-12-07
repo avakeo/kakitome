@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
 import type { ItemView } from "../../domain/changes";
 import { remainingLabel } from "../../domain/lifetime";
+import { imageUrl } from "../api";
 import type { AddResult } from "./Composer";
 
 /** これより多い行は折りたたむ（AC-2-7）。 */
@@ -11,6 +12,15 @@ export type ItemActions = {
   onCopy?: (item: ItemView) => void;
   onEdit?: (item: ItemView, body: string) => Promise<AddResult>;
   onDelete?: (item: ItemView) => void;
+  /** 保存のリンクを押したとき（画像のコピーに対応していないブラウザ）。 */
+  onSave?: (item: ItemView) => void;
+};
+
+const EXTENSIONS: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/gif": "gif",
+  "image/webp": "webp",
 };
 
 type Props = ItemActions & {
@@ -18,10 +28,21 @@ type Props = ItemActions & {
   now: number;
   /** つながっていないときは、書き込むボタンを押せなくする。 */
   disabled?: boolean;
+  /** ブラウザが画像のコピーに対応しているか。対応していなければ保存のリンクを出す（AC-4-3）。 */
+  canCopyImage?: boolean;
 };
 
 /** 1 つの項目。テキストは 5 行を超えたら折りたたみ、残り時間を出す（AC-2-7、AC-2-8、AC-6-5）。 */
-export function ItemCard({ item, now, disabled = false, onCopy, onEdit, onDelete }: Props) {
+export function ItemCard({
+  item,
+  now,
+  disabled = false,
+  canCopyImage = true,
+  onCopy,
+  onEdit,
+  onDelete,
+  onSave,
+}: Props) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -84,12 +105,7 @@ export function ItemCard({ item, now, disabled = false, onCopy, onEdit, onDelete
           {shown}
         </div>
       ) : (
-        <img
-          class="item-image"
-          src={`/api/images/${encodeURIComponent(item.id)}?v=thumb`}
-          alt="画像"
-          loading="lazy"
-        />
+        <img class="item-image" src={imageUrl(item.id, "thumb")} alt="画像" loading="lazy" />
       )}
       <div class="item-footer">
         <span class="remaining">{remainingLabel(item, now)}</span>
@@ -98,9 +114,24 @@ export function ItemCard({ item, now, disabled = false, onCopy, onEdit, onDelete
             {open ? "閉じる" : "全文を見る"}
           </button>
         ) : null}
-        <button type="button" onClick={() => onCopy?.(item)}>
-          コピー
-        </button>
+        {item.kind === "image" && !canCopyImage ? (
+          <a
+            class="button"
+            href={imageUrl(item.id, "original")}
+            download={`kakitome-${item.id}.${EXTENSIONS[item.imageMime ?? ""] ?? "img"}`}
+            onClick={(event) => {
+              if (!onSave) return;
+              event.preventDefault();
+              onSave(item);
+            }}
+          >
+            保存
+          </a>
+        ) : (
+          <button type="button" onClick={() => onCopy?.(item)}>
+            コピー
+          </button>
+        )}
         {item.kind === "text" && onEdit ? (
           <button type="button" onClick={startEdit} disabled={disabled}>
             編集

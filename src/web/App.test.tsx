@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ItemView } from "../domain/changes";
 import { pngWithMetadata } from "../domain/test/images";
 import { App } from "./App";
@@ -320,5 +320,84 @@ describe("App で画像を足す（T-69）", () => {
     expect(screen.queryByText("送れませんでした")).toBeNull();
     expect(addImage).toHaveBeenCalledTimes(2);
     expect(addImage.mock.calls[0]?.[0].id).toBe(addImage.mock.calls[1]?.[0].id);
+  });
+});
+
+describe("App で画像をコピー・保存する（T-70）", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    setVisibility("visible");
+  });
+
+  const image = (lifetime: ItemView["lifetime"] = "24h") =>
+    textItem({
+      id: "01JIMAGE0000000000000000AB",
+      kind: "image",
+      body: null,
+      imageMime: "image/jpeg",
+      imageBytes: 4,
+      lifetime,
+    });
+
+  async function show(
+    items: ItemView[],
+    imageClipboard: { write: (png: Promise<Blob>) => Promise<void> } | null,
+  ) {
+    const api = fakeApi();
+    const imageDeps = fakeImageDeps();
+    const { sync, sockets } = fakeSync({ seq: 1, items });
+    render(<App sync={sync} api={api} imageDeps={imageDeps} imageClipboard={imageClipboard} />);
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    sockets[0]?.open();
+    return { api, imageDeps };
+  }
+
+  it("AC-4-2 画像のコピーボタンで、元の画像を PNG にしてクリップボードに入れる", async () => {
+    const written: Blob[] = [];
+    const clip = { write: vi.fn(async (png: Promise<Blob>) => void written.push(await png)) };
+    const { api, imageDeps } = await show([image()], clip);
+    fireEvent.click(await screen.findByRole("button", { name: "コピー" }));
+    expect(await screen.findByText("コピーしました")).toBeTruthy();
+    expect(api.getImage).toHaveBeenCalledWith("01JIMAGE0000000000000000AB", "original");
+    expect(imageDeps.encode).toHaveBeenCalledWith(expect.anything(), "image/jpeg", {
+      mime: "image/png",
+    });
+    expect(written[0]?.type).toBe("image/png");
+  });
+
+  it("AC-6-4 1 回コピーで消える画像は、コピーしたら消える", async () => {
+    const clip = { write: vi.fn(async (png: Promise<Blob>) => void (await png)) };
+    const { api } = await show([image("once")], clip);
+    fireEvent.click(await screen.findByRole("button", { name: "コピー" }));
+    await waitFor(() => expect(screen.queryByRole("img", { name: "画像" })).toBeNull());
+    expect(api.consumeItem).toHaveBeenCalledWith("01JIMAGE0000000000000000AB");
+  });
+
+  it("画像のコピーに失敗したら「コピーできませんでした」と出す", async () => {
+    const clip = { write: vi.fn(async () => Promise.reject(new Error("denied"))) };
+    await show([image()], clip);
+    fireEvent.click(await screen.findByRole("button", { name: "コピー" }));
+    expect(await screen.findByText("コピーできませんでした")).toBeTruthy();
+  });
+
+  it("AC-4-3 画像のコピーに対応していないブラウザでは、保存ボタンを出す", async () => {
+    await show([image()], null);
+    expect(await screen.findByRole("link", { name: "保存" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "コピー" })).toBeNull();
+  });
+
+  it("AC-4-3 1 回コピーで消える画像は、画像を取ってから保存し、そのあとで消す", async () => {
+    const created = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
+    const revoked = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    onTestFinished(() => {
+      created.mockRestore();
+      revoked.mockRestore();
+    });
+    const { api } = await show([image("once")], null);
+    fireEvent.click(await screen.findByRole("link", { name: "保存" }));
+    await waitFor(() => expect(api.consumeItem).toHaveBeenCalledWith("01JIMAGE0000000000000000AB"));
+    const order = (fn: unknown) =>
+      (fn as { mock: { invocationCallOrder: number[] } }).mock.invocationCallOrder[0] ?? 0;
+    expect(order(api.getImage)).toBeLessThan(order(api.consumeItem));
   });
 });

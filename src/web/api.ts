@@ -21,7 +21,12 @@ export interface Api {
   consumeItem(id: string): Promise<ApiResult<{ consumed: boolean }>>;
   addImage(input: NewImage): Promise<ApiResult<ItemView>>;
   getSettings(): Promise<ApiResult<Settings>>;
+  /** 画像を取る。元の版はコピーや保存のときだけ取る（AC-10-3）。 */
+  getImage(id: string, version: "original" | "thumb"): Promise<ApiResult<Blob>>;
 }
+
+export const imageUrl = (id: string, version: "original" | "thumb") =>
+  `/api/images/${encodeURIComponent(id)}?v=${version}`;
 
 export type EncodedImage = { bytes: Uint8Array; mime: ImageMime };
 
@@ -77,6 +82,15 @@ export const browserApi: Api = {
   consumeItem: (id) => request<{ consumed: boolean }>("POST", `${itemPath(id)}/consume`, {}),
   addImage: (input) => request<ItemView>("POST", "/api/items/image", imageForm(input)),
   getSettings: () => request<Settings>("GET", "/api/settings"),
+  getImage: async (id, version) => {
+    try {
+      const res = await fetch(imageUrl(id, version));
+      if (!res.ok) return { ok: false, problem: { status: res.status } };
+      return { ok: true, value: await res.blob() };
+    } catch {
+      return { ok: false, problem: { status: 0, type: "network" } };
+    }
+  },
 };
 
 /** 変更の一覧を取る。ログインが切れていたら Unauthorized を投げる。 */

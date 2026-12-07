@@ -44,6 +44,10 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
       });
       return { ok: true as const, value: item };
     }),
+    getImage: vi.fn(async () => ({
+      ok: true as const,
+      value: new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: "image/jpeg" }),
+    })),
     getSettings: vi.fn(async () => ({ ok: true as const, value: DEFAULT_SETTINGS })),
     ...overrides,
   };

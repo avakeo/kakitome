@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ItemView } from "../domain/changes";
+import { SNIFF_BYTES, sniffImageType } from "../domain/image-type";
 import type { Lifetime } from "../domain/lifetime";
 import { ulid } from "../domain/ulid";
 import { DEFAULT_SETTINGS } from "../domain/validation";
@@ -17,7 +18,26 @@ import { useSync } from "./use-sync";
 
 type Clipboard = { writeText(text: string): Promise<void> };
 
-type Props = { sync?: Sync; api?: Api; clipboard?: Clipboard; imageDeps?: ImageDeps };
+/** 画像をクリップボードに入れる。PNG の Promise をそのまま渡す（Safari は押した直後に write を呼ぶ必要がある）。 */
+export type ImageClipboard = { write(png: Promise<Blob>): Promise<void> };
+
+type Props = {
+  sync?: Sync;
+  api?: Api;
+  clipboard?: Clipboard;
+  imageDeps?: ImageDeps;
+  /** null なら、このブラウザは画像のコピーに対応していない（AC-4-3）。 */
+  imageClipboard?: ImageClipboard | null;
+};
+
+/** このブラウザが PNG の画像をクリップボードに入れられるなら、その方法を返す。 */
+function browserImageClipboard(): ImageClipboard | null {
+  if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) return null;
+  if (typeof ClipboardItem.supports === "function" && !ClipboardItem.supports("image/png")) {
+    return null;
+  }
+  return { write: (png) => navigator.clipboard.write([new ClipboardItem({ "image/png": png })]) };
+}
 
 /** 送っている途中、または送れなかった画像（AC-3-6）。 */
 type Pending = { image: NewImage; status: "sending" | "failed"; message?: string };
@@ -33,7 +53,11 @@ export function App({
   api = browserApi,
   clipboard,
   imageDeps = browserImageDeps,
+  imageClipboard: givenImageClipboard,
 }: Props) {
+  const [imageClipboard] = useState(() =>
+    givenImageClipboard === undefined ? browserImageClipboard() : givenImageClipboard,
+  );
   const [sync] = useState(() => givenSync ?? new Sync(browserSyncDeps));
   const state = useSync(sync);
   const [slot, setSlot] = useState(() => loadSlot(localStorage));
@@ -73,18 +97,61 @@ export function App({
     return { ok: true };
   };
 
-  /** テキストをコピーする。1 回コピーで消える項目は、コピーできたら消す（AC-4-1、AC-6-4）。 */
+  /** 1 回コピーで消える項目は、コピー（または保存）できたら消す（AC-6-4）。 */
+  const consumeIfOnce = async (item: ItemView) => {
+    if (item.lifetime !== "once") return;
+    const result = await api.consumeItem(item.id);
+    if (result.ok && result.value.consumed) sync.removeItem(item.id);
+  };
+
+  /** 元の画像を取り、PNG にする（クリップボードに入れられるのは PNG だけのブラウザが多い）。 */
+  const originalAsPng = async (item: ItemView): Promise<Blob> => {
+    const result = await api.getImage(item.id, "original");
+    if (!result.ok) throw new Error("画像を取れなかった");
+    const blob = result.value;
+    const mime = sniffImageType(new Uint8Array(await blob.slice(0, SNIFF_BYTES).arrayBuffer()));
+    if (mime === null) throw new Error("画像の形式がわからない");
+    if (mime === "image/png") return blob;
+    const png = await imageDeps.encode(new Uint8Array(await blob.arrayBuffer()), mime, {
+      mime: "image/png",
+    });
+    return new Blob([new Uint8Array(png.bytes)], { type: "image/png" });
+  };
+
+  /** テキストや画像をコピーする（AC-4-1、AC-4-2）。 */
   const copy = async (item: ItemView) => {
     try {
-      await (clipboard ?? navigator.clipboard).writeText(item.body ?? "");
+      if (item.kind === "image") {
+        if (imageClipboard === null) throw new Error("画像のコピーに対応していない");
+        await imageClipboard.write(originalAsPng(item));
+      } else {
+        await (clipboard ?? navigator.clipboard).writeText(item.body ?? "");
+      }
     } catch {
       setNotice("コピーできませんでした");
       return;
     }
     setNotice("コピーしました");
-    if (item.lifetime !== "once") return;
-    const result = await api.consumeItem(item.id);
-    if (result.ok && result.value.consumed) sync.removeItem(item.id);
+    await consumeIfOnce(item);
+  };
+
+  /**
+   * 画像を保存する（AC-4-3）。先に画像を取ってから保存を始め、そのあとで 1 回コピーの項目を消す。
+   * 先に消すと、サーバーが画像を消してしまい、保存が途中で失敗するため。
+   */
+  const save = async (item: ItemView) => {
+    const result = await api.getImage(item.id, "original");
+    if (!result.ok) {
+      setNotice("保存できませんでした");
+      return;
+    }
+    const url = URL.createObjectURL(result.value);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `kakitome-${item.id}`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    await consumeIfOnce(item);
   };
 
   /** テキストを書き換える（AC-5-1、AC-5-2）。 */
@@ -223,6 +290,8 @@ export function App({
         onCopy={copy}
         onEdit={edit}
         onDelete={remove}
+        onSave={(item) => void save(item)}
+        canCopyImage={imageClipboard !== null}
       />
       {undo ? (
         <p class="undo" role="status">

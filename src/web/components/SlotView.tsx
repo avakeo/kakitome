@@ -7,6 +7,7 @@ type Props = ItemActions & {
   items: readonly ItemView[];
   now: number;
   disabled?: boolean;
+  canCopyImage?: boolean;
 };
 
 /** そのスロットの、寿命の残っている項目を新しい順に並べる。 */

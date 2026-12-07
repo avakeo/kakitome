@@ -137,3 +137,35 @@ describe("画像の項目（T-69）", () => {
     expect(styles).toMatch(/\.item-image\s*\{[^}]*max-width:\s*100%/);
   });
 });
+
+describe("画像のコピーと保存（T-70）", () => {
+  const image = textItem({
+    id: "01JIMAGE0000000000000000AB",
+    kind: "image",
+    body: null,
+    imageMime: "image/jpeg",
+    imageBytes: 10,
+  });
+
+  it("AC-4-3 画像のコピーに対応していないときは、コピーボタンの代わりに保存ボタンを出す", () => {
+    const onSave = vi.fn();
+    render(<ItemCard item={image} now={NOW} canCopyImage={false} onSave={onSave} />);
+    expect(screen.queryByRole("button", { name: "コピー" })).toBeNull();
+    const link = screen.getByRole("link", { name: "保存" }) as HTMLAnchorElement;
+    expect(link.getAttribute("href")).toBe("/api/images/01JIMAGE0000000000000000AB?v=original");
+    expect(link.getAttribute("download")).toBe("kakitome-01JIMAGE0000000000000000AB.jpg");
+    fireEvent.click(link);
+    expect(onSave).toHaveBeenCalledWith(image);
+  });
+
+  it("AC-4-2 画像のコピーに対応しているときは、コピーボタンを出す", () => {
+    render(<ItemCard item={image} now={NOW} canCopyImage={true} />);
+    expect(screen.getByRole("button", { name: "コピー" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "保存" })).toBeNull();
+  });
+
+  it("テキストの項目は、画像のコピーに対応していなくてもコピーボタンを出す", () => {
+    render(<ItemCard item={textItem()} now={NOW} canCopyImage={false} />);
+    expect(screen.getByRole("button", { name: "コピー" })).toBeTruthy();
+  });
+});
