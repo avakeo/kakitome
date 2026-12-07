@@ -1,11 +1,22 @@
 import { newToken } from "./sessions";
 
 export const CHALLENGE_TTL_MS = 5 * 60 * 1000;
+/** ログインのオプションはログインしなくても呼べるので、置いておく数に上限を付ける。 */
+export const MAX_CHALLENGES = 50;
 export type ChallengePurpose = "setup" | "login" | "reauth" | "add-passkey";
 
-/** 32 バイトの乱数のチャレンジを作り、5 分だけ置く。期限の切れたものはここで片付ける。 */
+/**
+ * 32 バイトの乱数のチャレンジを作り、5 分だけ置く。期限の切れたものはここで片付ける。
+ * 50 個を超えるときは、古いものから消す。
+ */
 export function issueChallenge(sql: SqlStorage, purpose: ChallengePurpose, now: number): string {
   sql.exec("DELETE FROM challenges WHERE expires_at <= ?", now);
+  sql.exec(
+    `DELETE FROM challenges WHERE rowid IN (
+       SELECT rowid FROM challenges ORDER BY expires_at, rowid
+       LIMIT MAX(0, (SELECT COUNT(*) FROM challenges) - ?))`,
+    MAX_CHALLENGES - 1,
+  );
   const challenge = newToken();
   sql.exec(
     "INSERT INTO challenges (id, challenge, purpose, expires_at) VALUES (?, ?, ?, ?)",

@@ -63,4 +63,15 @@ describe("チャレンジ（T-31）", () => {
       expect(count).toBe(1);
     });
   });
+
+  it("置いておくチャレンジは 50 個までにし、超えたら古いものから消す", async () => {
+    await withSql("challenge-cap", (sql) => {
+      const issued = Array.from({ length: 51 }, () => issueChallenge(sql, "login", T0));
+      const count = sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM challenges").one().n;
+      expect(count).toBe(50);
+      expect(takeChallenge(sql, issued[0] ?? "", "login", T0)).toBe(false);
+      expect(takeChallenge(sql, issued[1] ?? "", "login", T0)).toBe(true);
+      expect(takeChallenge(sql, issued[50] ?? "", "login", T0)).toBe(true);
+    });
+  });
 });
