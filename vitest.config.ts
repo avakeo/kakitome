@@ -25,6 +25,7 @@ export default defineConfig({
         test: {
           name: "worker",
           include: ["src/server/**/*.test.ts", "src/board/**/*.test.ts"],
+          exclude: ["src/board/test-helpers.ts"],
         },
       },
     ],

@@ -3,9 +3,9 @@
  * 判断（寿命、変更の一覧）は src/domain の関数に任せ、ここは行の出し入れに絞る。
  */
 import { buildChanges, type Changes, type ItemRow, type ItemView } from "../domain/changes";
-import { expiresAt, type Lifetime, resolveLifetime } from "../domain/lifetime";
+import { expiresAt, isExpired, type Lifetime, resolveLifetime } from "../domain/lifetime";
 import { isUlid } from "../domain/ulid";
-import { DEFAULT_SETTINGS, type Settings } from "../domain/validation";
+import { DEFAULT_SETTINGS, isBlank, type Settings } from "../domain/validation";
 
 type ItemRecord = {
   id: string;
@@ -86,7 +86,7 @@ export type NewText = { id: string; slot: number; body: string; lifetime?: Lifet
  * （Worker が Problem Details に変える）。
  */
 export type WriteResult = { ok: true; item: ItemView } | { ok: false; error: WriteError };
-export type WriteError = "invalid-id" | "invalid-slot";
+export type WriteError = "invalid-id" | "invalid-slot" | "blank" | "not-found" | "not-text";
 
 function isSlot(slot: number): boolean {
   return Number.isInteger(slot) && slot >= 0 && slot <= 6;
@@ -135,6 +135,43 @@ export function insertText(sql: SqlStorage, input: NewText, now: number): WriteR
     row.seq,
   );
   return { ok: true, item: toView(row) };
+}
+
+/** 生きている（消していない、寿命を過ぎていない）項目だけを探す。 */
+function findAlive(sql: SqlStorage, id: string, now: number): ItemRow | null {
+  const row = findItem(sql, id);
+  if (!row || row.deletedAt !== null || isExpired(row.expiresAt, now)) return null;
+  return row;
+}
+
+export type TextUpdate = { id: string; body: string };
+
+/**
+ * テキストを書き換え、寿命を数え直す（AC-5-1、AC-6-3）。
+ * Board は届いた順に 1 件ずつ処理するので、あとから届いた書き換えが残る（AC-5-5）。
+ */
+export function updateText(sql: SqlStorage, input: TextUpdate, now: number): WriteResult {
+  const row = findAlive(sql, input.id, now);
+  if (!row) return { ok: false, error: "not-found" };
+  if (row.kind !== "text") return { ok: false, error: "not-text" };
+  if (isBlank(input.body)) return { ok: false, error: "blank" };
+
+  const updated: ItemRow = {
+    ...row,
+    body: input.body,
+    updatedAt: now,
+    expiresAt: expiresAt(row.lifetime, now),
+    seq: nextSeq(sql),
+  };
+  sql.exec(
+    "UPDATE items SET body = ?, updated_at = ?, expires_at = ?, seq = ? WHERE id = ?",
+    updated.body,
+    updated.updatedAt,
+    updated.expiresAt,
+    updated.seq,
+    updated.id,
+  );
+  return { ok: true, item: toView(updated) };
 }
 
 export function readChanges(sql: SqlStorage, since: number, now: number): Changes {

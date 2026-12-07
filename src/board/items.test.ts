@@ -1,24 +1,5 @@
-import { runInDurableObject } from "cloudflare:test";
-import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { createUlidFactory } from "../domain/ulid";
-
-const T0 = Date.UTC(2026, 11, 7, 12, 0, 0);
-const HOUR = 60 * 60 * 1000;
-const newId = createUlidFactory();
-
-function unwrap<T>(result: { ok: true; item: T } | { ok: false; error: string }): T {
-  if (!result.ok) throw new Error(`追加に失敗した: ${result.error}`);
-  return result.item;
-}
-
-async function boardAt(name: string, now: number) {
-  const stub = env.BOARD.get(env.BOARD.idFromName(name));
-  await runInDurableObject(stub, (instance) => {
-    instance.now = () => now;
-  });
-  return stub;
-}
+import { boardAt, HOUR, newId, T0, unwrap } from "./test-helpers";
 
 describe("テキストの項目の追加と変更の一覧（T-20）", () => {
   it("AC-2-1 追加した項目が、変更の一覧に出る", async () => {
