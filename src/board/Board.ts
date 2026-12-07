@@ -1,0 +1,531 @@
+import { DurableObject } from "cloudflare:workers";
+import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
+import type { Changes } from "../domain/changes";
+import type { Settings } from "../domain/validation";
+import { issueChallenge, takeChallenge } from "./challenges";
+import { imageKeys } from "./image-keys";
+import {
+  type ConsumeResult,
+  consumeItem,
+  type DeleteResult,
+  deleteItem,
+  findAliveImageMime,
+  insertImage,
+  insertText,
+  type NewImage,
+  type NewText,
+  readChanges,
+  readSettings,
+  restoreItem,
+  type SettingsResult,
+  type TextUpdate,
+  updateText,
+  type WriteResult,
+  writeSettings,
+} from "./items";
+import {
+  credentialDescriptors,
+  type DeletePasskeyError,
+  deleteCredential,
+  findCredential,
+  insertCredential,
+  listCredentials,
+  normalizeLabel,
+  type PasskeyView,
+  resetAuth,
+  touchCredential,
+  webauthnUserId,
+} from "./passkeys";
+import {
+  hashRecoveryCode,
+  newRecoveryCodes,
+  replaceRecoveryCodes,
+  useRecoveryCode,
+} from "./recovery";
+import { migrate } from "./schema";
+import {
+  findActiveSession,
+  hasFreshReauth,
+  hashToken,
+  insertSession,
+  isActiveSession,
+  isTokenShape,
+  listActiveSessions,
+  markReauth,
+  newToken,
+  revokeSession,
+  type SessionListItem,
+  type SessionView,
+} from "./sessions";
+import { markImagesRemoved, nextWakeAt, sweep } from "./sweep";
+import { beginAttempt, resetAttempts } from "./throttle";
+import {
+  authenticationOptions,
+  type CreationOptions,
+  challengeOf,
+  type RequestOptions,
+  readConfig,
+  registrationOptions,
+  verifyAuthentication,
+  verifyRegistration,
+} from "./webauthn";
+
+export type SetupOptionsResult =
+  | { ok: true; options: CreationOptions }
+  | Locked
+  | { ok: false; error: "invalid-token" };
+
+/** R2 の delete は 1 回に 1,000 キーまで。1 つの画像は 2 キー。 */
+const R2_DELETE_BATCH = 500;
+
+/** 設定トークンの最低の長さ。openssl rand -base64 32 で作ると 44 文字になる。 */
+export const MIN_SETUP_TOKEN_LENGTH = 32;
+
+export type Locked = { ok: false; error: "locked"; retryAt: number };
+
+export type LoginResult =
+  | { ok: true; token: string; session: SessionView }
+  | Locked
+  | { ok: false; error: "invalid-challenge" | "verification-failed" };
+
+export type RecoveryLoginResult =
+  | { ok: true; token: string; session: SessionView }
+  | Locked
+  | { ok: false; error: "invalid-code" };
+
+export type ReauthRequired = { ok: false; error: "reauth-required" };
+
+export type SetupVerifyResult =
+  | { ok: true; recoveryCodes: string[]; token: string; session: SessionView }
+  | Locked
+  | { ok: false; error: "invalid-token" | "invalid-challenge" | "verification-failed" };
+
+/** 項目、設定、認証の情報を持つ、ただ 1 つの Durable Object（design.md ADR-2）。 */
+export class Board extends DurableObject<Env> {
+  /** 今の時刻。テストで差し替える。 */
+  now: () => number = () => Date.now();
+  /** サーバーに入っている設定トークン。テストで差し替える。 */
+  setupToken: () => string | undefined = () => this.env.SETUP_TOKEN;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.blockConcurrencyWhile(async () => {
+      migrate(ctx.storage);
+    });
+  }
+
+  addText(input: NewText): WriteResult {
+    return this.write((sql, now) => insertText(sql, input, now));
+  }
+
+  addImage(input: NewImage): WriteResult {
+    return this.write((sql, now) => insertImage(sql, input, now));
+  }
+
+  /** 画像を返してよいか。生きている画像の項目なら、その形式を返す。 */
+  imageMime(id: string): string | null {
+    return findAliveImageMime(this.ctx.storage.sql, id, this.now());
+  }
+
+  updateText(input: TextUpdate): WriteResult {
+    return this.write((sql, now) => updateText(sql, input, now));
+  }
+
+  deleteItem(id: string): DeleteResult {
+    return this.write((sql, now) => deleteItem(sql, id, now));
+  }
+
+  restoreItem(id: string): WriteResult {
+    return this.write((sql, now) => restoreItem(sql, id, now));
+  }
+
+  consumeItem(id: string): ConsumeResult {
+    return this.write((sql, now) => consumeItem(sql, id, now));
+  }
+
+  getSettings(): Settings {
+    return readSettings(this.ctx.storage.sql);
+  }
+
+  putSettings(input: unknown): SettingsResult {
+    const sql = this.ctx.storage.sql;
+    return this.ctx.storage.transactionSync(() => writeSettings(sql, input));
+  }
+
+  /** 寿命が来た項目と墓石を片付け、次のアラームを入れ直す（T-24）。 */
+  override async alarm(): Promise<void> {
+    const sql = this.ctx.storage.sql;
+    const images = this.ctx.storage.transactionSync(() => sweep(sql, this.now()));
+    // R2 から消し終えてから印を付ける。R2 で失敗したら例外のままにし、アラームの再試行に任せる
+    for (let i = 0; i < images.length; i += R2_DELETE_BATCH) {
+      const batch = images.slice(i, i + R2_DELETE_BATCH);
+      await this.env.IMAGES.delete(batch.flatMap(imageKeys));
+      this.ctx.storage.transactionSync(() => markImagesRemoved(sql, batch));
+    }
+    this.scheduleSweep();
+  }
+
+  /** 項目を変える処理を 1 つのトランザクションで行い、次のアラームを入れ直す。 */
+  private write<T>(change: (sql: SqlStorage, now: number) => T): T {
+    const sql = this.ctx.storage.sql;
+    const result = this.ctx.storage.transactionSync(() => change(sql, this.now()));
+    this.scheduleSweep();
+    return result;
+  }
+
+  private scheduleSweep(): void {
+    const at = nextWakeAt(this.ctx.storage.sql);
+    if (at === null) void this.ctx.storage.deleteAlarm();
+    else void this.ctx.storage.setAlarm(at);
+  }
+
+  /**
+   * セッションを作り、Cookie に入れる生のトークンを返す。サーバーには SHA-256 だけを置く。
+   * ログインの処理は issueSession を使う。これは確かめ直していないセッションを作るテストで使う。
+   * RPC は Worker からしか呼べないので、外から直接セッションを作られることはない。
+   */
+  async createSession(label: string): Promise<{ token: string; session: SessionView }> {
+    const token = newToken();
+    const tokenHash = await hashToken(token);
+    const session = this.ctx.storage.transactionSync(() =>
+      insertSession(this.ctx.storage.sql, { tokenHash, label }, this.now()),
+    );
+    return { token, session };
+  }
+
+  /** トークンが有効なセッションのものなら、そのセッションを返す（AC-8-2、AC-8-4）。 */
+  async authenticate(token: string): Promise<SessionView | null> {
+    if (!isTokenShape(token)) return null;
+    const tokenHash = await hashToken(token);
+    return this.ctx.storage.transactionSync(() =>
+      findActiveSession(this.ctx.storage.sql, tokenHash, this.now()),
+    );
+  }
+
+  revokeSession(id: string): boolean {
+    return this.ctx.storage.transactionSync(() =>
+      revokeSession(this.ctx.storage.sql, id, this.now()),
+    );
+  }
+
+  /** 設定トークンが正しく、まだ使っていなければ、登録のオプションを返す（AC-8-6）。 */
+  async setupOptions(input: { token: string }): Promise<SetupOptionsResult> {
+    const tokenHash = await this.checkSetupToken(input.token);
+    if (typeof tokenHash !== "string") return tokenHash;
+    const sql = this.ctx.storage.sql;
+    const { challenge, userId } = this.ctx.storage.transactionSync(() => ({
+      challenge: issueChallenge(sql, "setup", this.now()),
+      userId: webauthnUserId(sql),
+    }));
+    const options = await registrationOptions(readConfig(this.env), { challenge, userId });
+    return { ok: true, options };
+  }
+
+  /**
+   * 最初のパスキーを登録する。それまでのパスキー、セッション、回復コードは消し、項目は残す。
+   * 回復コード 10 個と、確かめ直した状態のセッションを返す（AC-8-6、AC-8-7、AC-8-10）。
+   */
+  async setupVerify(input: {
+    token: string;
+    response: RegistrationResponseJSON;
+    label: string;
+  }): Promise<SetupVerifyResult> {
+    const tokenHash = await this.checkSetupToken(input.token);
+    if (typeof tokenHash !== "string") return tokenHash;
+    const sql = this.ctx.storage.sql;
+    // 確かめる前にチャレンジを消す。確かめに失敗しても、同じチャレンジは使えない
+    const challenge = challengeOf(input.response);
+    const taken =
+      challenge !== null &&
+      this.ctx.storage.transactionSync(() => takeChallenge(sql, challenge, "setup", this.now()));
+    if (!challenge || !taken) return { ok: false, error: "invalid-challenge" };
+
+    const credential = await verifyRegistration(readConfig(this.env), input.response, challenge);
+    if (!credential) return { ok: false, error: "verification-failed" };
+
+    const recovery = await newRecoveryCodes();
+    const token = newToken();
+    const sessionHash = await hashToken(token);
+    const label = normalizeLabel(input.label);
+    return this.ctx.storage.transactionSync((): SetupVerifyResult => {
+      const now = this.now();
+      // 確かめている間に、同じ設定トークンで先に登録されていたら断る
+      if (
+        sql.exec("SELECT 1 FROM used_setup_tokens WHERE token_hash = ?", tokenHash).toArray().length
+      ) {
+        return { ok: false, error: "invalid-token" };
+      }
+      resetAuth(sql);
+      insertCredential(sql, { ...credential, label }, now);
+      sql.exec("INSERT INTO used_setup_tokens (token_hash) VALUES (?)", tokenHash);
+      replaceRecoveryCodes(sql, recovery.hashes);
+      const session = insertSession(sql, { tokenHash: sessionHash, label, reauthAt: now }, now);
+      return { ok: true, recoveryCodes: recovery.codes, token, session };
+    });
+  }
+
+  /** ログインのオプションを返す。チャレンジは 5 分、1 回だけ使える。 */
+  async loginOptions(): Promise<{ ok: true; options: RequestOptions }> {
+    const sql = this.ctx.storage.sql;
+    const challenge = this.ctx.storage.transactionSync(() =>
+      issueChallenge(sql, "login", this.now()),
+    );
+    return { ok: true, options: await authenticationOptions(readConfig(this.env), challenge) };
+  }
+
+  /** パスキーでログインし、確かめ直した状態のセッションを作る（AC-8-5、AC-8-12）。 */
+  async loginVerify(input: {
+    response: AuthenticationResponseJSON;
+    label: string;
+  }): Promise<LoginResult> {
+    // 失敗の数を先に増やしてから確かめる
+    const attempt = this.ctx.storage.transactionSync(() =>
+      beginAttempt(this.ctx.storage.sql, this.now()),
+    );
+    if (!attempt.ok) return { ok: false, error: "locked", retryAt: attempt.retryAt };
+    const verified = await this.verifyAssertion(input.response, "login");
+    if (!verified.ok) return verified;
+
+    const { credentialId, counter } = verified;
+    const label = normalizeLabel(input.label);
+    const issued = await this.issueSession(label, (sql, at) => {
+      touchCredential(sql, credentialId, counter, at);
+      resetAttempts(sql);
+    });
+    return { ok: true, ...issued };
+  }
+
+  /**
+   * 回復コードでログインする。使った回復コードは使用済みにする。
+   * ログインした直後にパスキーを足せるよう、確かめ直した状態のセッションを作る（AC-8-11、AC-8-12）。
+   */
+  async recoveryLogin(input: { code: string; label: string }): Promise<RecoveryLoginResult> {
+    const codeHash = await hashRecoveryCode(typeof input.code === "string" ? input.code : "");
+    const token = newToken();
+    const tokenHash = await hashToken(token);
+    const label = normalizeLabel(input.label);
+    const sql = this.ctx.storage.sql;
+    return this.ctx.storage.transactionSync((): RecoveryLoginResult => {
+      const now = this.now();
+      const attempt = beginAttempt(sql, now);
+      if (!attempt.ok) return { ok: false, error: "locked", retryAt: attempt.retryAt };
+      if (!useRecoveryCode(sql, codeHash, now)) return { ok: false, error: "invalid-code" };
+      resetAttempts(sql);
+      const session = insertSession(sql, { tokenHash, label, reauthAt: now }, now);
+      return { ok: true, token, session };
+    });
+  }
+
+  /** 回復コードを作り直す。前の回復コードはすべて使えなくなる（AC-8-13）。 */
+  async regenerateRecoveryCodes(
+    sessionId: string,
+  ): Promise<{ ok: true; recoveryCodes: string[] } | ReauthRequired> {
+    const recovery = await newRecoveryCodes();
+    const sql = this.ctx.storage.sql;
+    return this.ctx.storage.transactionSync(() => {
+      if (!hasFreshReauth(sql, sessionId, this.now())) {
+        return { ok: false as const, error: "reauth-required" as const };
+      }
+      replaceRecoveryCodes(sql, recovery.hashes);
+      return { ok: true as const, recoveryCodes: recovery.codes };
+    });
+  }
+
+  /** 確かめ直しのオプションを返す。 */
+  async reauthOptions(): Promise<{ ok: true; options: RequestOptions }> {
+    const sql = this.ctx.storage.sql;
+    const challenge = this.ctx.storage.transactionSync(() =>
+      issueChallenge(sql, "reauth", this.now()),
+    );
+    return { ok: true, options: await authenticationOptions(readConfig(this.env), challenge) };
+  }
+
+  /** パスキーで確かめ直し、そのセッションの確かめ直した時刻を今にする（AC-8-8）。 */
+  async reauthVerify(input: {
+    sessionId: string;
+    response: AuthenticationResponseJSON;
+  }): Promise<{ ok: true } | { ok: false; error: "invalid-challenge" | "verification-failed" }> {
+    const verified = await this.verifyAssertion(input.response, "reauth");
+    if (!verified.ok) return verified;
+    const sql = this.ctx.storage.sql;
+    const marked = this.ctx.storage.transactionSync(() => {
+      const now = this.now();
+      touchCredential(sql, verified.credentialId, verified.counter, now);
+      return markReauth(sql, input.sessionId, now);
+    });
+    return marked ? { ok: true } : { ok: false, error: "verification-failed" };
+  }
+
+  listPasskeys(): PasskeyView[] {
+    return listCredentials(this.ctx.storage.sql);
+  }
+
+  /** パスキーを足すオプションを返す。直近 5 分以内に確かめ直したセッションだけ（AC-8-8）。 */
+  async addPasskeyOptions(
+    sessionId: string,
+  ): Promise<{ ok: true; options: CreationOptions } | ReauthRequired> {
+    const sql = this.ctx.storage.sql;
+    const prepared = this.ctx.storage.transactionSync(() => {
+      const now = this.now();
+      if (!hasFreshReauth(sql, sessionId, now)) return null;
+      return {
+        challenge: issueChallenge(sql, "add-passkey", now),
+        userId: webauthnUserId(sql),
+        exclude: credentialDescriptors(sql),
+      };
+    });
+    if (!prepared) return { ok: false, error: "reauth-required" };
+    return { ok: true, options: await registrationOptions(readConfig(this.env), prepared) };
+  }
+
+  /** パスキーを足す。確かめ終わったときにも、5 分以内に確かめ直したセッションかを見る（AC-8-8）。 */
+  async addPasskeyVerify(input: {
+    sessionId: string;
+    response: RegistrationResponseJSON;
+    label: string;
+  }): Promise<
+    | { ok: true }
+    | ReauthRequired
+    | { ok: false; error: "invalid-challenge" | "verification-failed" }
+  > {
+    const sql = this.ctx.storage.sql;
+    const challenge = challengeOf(input.response);
+    const start = this.ctx.storage.transactionSync(() => {
+      const now = this.now();
+      if (!hasFreshReauth(sql, input.sessionId, now)) return "reauth-required" as const;
+      return challenge !== null && takeChallenge(sql, challenge, "add-passkey", now);
+    });
+    if (start === "reauth-required") return { ok: false, error: start };
+    if (!start || !challenge) return { ok: false, error: "invalid-challenge" };
+
+    const credential = await verifyRegistration(readConfig(this.env), input.response, challenge);
+    if (!credential) return { ok: false, error: "verification-failed" };
+    const label = normalizeLabel(input.label);
+    return this.ctx.storage.transactionSync(() => {
+      const now = this.now();
+      if (!hasFreshReauth(sql, input.sessionId, now)) {
+        return { ok: false as const, error: "reauth-required" as const };
+      }
+      if (findCredential(sql, credential.id)) {
+        return { ok: false as const, error: "verification-failed" as const };
+      }
+      insertCredential(sql, { ...credential, label }, now);
+      return { ok: true as const };
+    });
+  }
+
+  /** パスキーを消す。5 分以内に確かめ直したセッションだけができ、最後の 1 つは消せない（AC-8-8、AC-8-9）。 */
+  deletePasskey(
+    sessionId: string,
+    id: string,
+  ): { ok: true } | ReauthRequired | { ok: false; error: DeletePasskeyError } {
+    const sql = this.ctx.storage.sql;
+    return this.ctx.storage.transactionSync(() => {
+      if (!hasFreshReauth(sql, sessionId, this.now())) {
+        return { ok: false as const, error: "reauth-required" as const };
+      }
+      const error = deleteCredential(sql, id);
+      return error ? { ok: false as const, error } : { ok: true as const };
+    });
+  }
+
+  /** ログインの応答の、チャレンジと署名を確かめる。チャレンジは確かめる前に消す。 */
+  private async verifyAssertion(
+    response: AuthenticationResponseJSON,
+    purpose: "login" | "reauth",
+  ): Promise<
+    | { ok: true; credentialId: string; counter: number }
+    | { ok: false; error: "invalid-challenge" | "verification-failed" }
+  > {
+    const sql = this.ctx.storage.sql;
+    const challenge = challengeOf(response);
+    const start = this.ctx.storage.transactionSync(() => ({
+      taken: challenge !== null && takeChallenge(sql, challenge, purpose, this.now()),
+      credential: typeof response?.id === "string" ? findCredential(sql, response.id) : null,
+    }));
+    if (!start.taken || !challenge) return { ok: false, error: "invalid-challenge" };
+    if (!start.credential) return { ok: false, error: "verification-failed" };
+    const counter = await verifyAuthentication(
+      readConfig(this.env),
+      response,
+      challenge,
+      start.credential,
+    );
+    if (counter === null) return { ok: false, error: "verification-failed" };
+    return { ok: true, credentialId: start.credential.id, counter };
+  }
+
+  /** セッションを作る。同じトランザクションで before も行う。 */
+  private async issueSession(
+    label: string,
+    before: (sql: SqlStorage, now: number) => void,
+  ): Promise<{ token: string; session: SessionView }> {
+    const token = newToken();
+    const tokenHash = await hashToken(token);
+    const sql = this.ctx.storage.sql;
+    const session = this.ctx.storage.transactionSync(() => {
+      const now = this.now();
+      before(sql, now);
+      return insertSession(sql, { tokenHash, label, reauthAt: now }, now);
+    });
+    return { token, session };
+  }
+
+  /** 失敗の数を数えてから、設定トークンを確かめる。正しければ失敗の数を 0 に戻す。 */
+  private async checkSetupToken(
+    token: unknown,
+  ): Promise<string | Locked | { ok: false; error: "invalid-token" }> {
+    const attempt = this.ctx.storage.transactionSync(() =>
+      beginAttempt(this.ctx.storage.sql, this.now()),
+    );
+    if (!attempt.ok) return { ok: false, error: "locked", retryAt: attempt.retryAt };
+    const tokenHash = await this.usableSetupTokenHash(token);
+    if (!tokenHash) return { ok: false, error: "invalid-token" };
+    this.ctx.storage.transactionSync(() => resetAttempts(this.ctx.storage.sql));
+    return tokenHash;
+  }
+
+  /** 設定トークンが入っていて、渡されたものと同じで、まだ使っていなければ、そのハッシュを返す。 */
+  private async usableSetupTokenHash(token: unknown): Promise<string | null> {
+    const expected = this.setupToken();
+    // 短い設定トークンは総当たりに弱いので、入っていても使わない
+    if (!expected || expected.length < MIN_SETUP_TOKEN_LENGTH) return null;
+    if (typeof token !== "string" || token === "") return null;
+    const [given, wanted] = await Promise.all([hashToken(token), hashToken(expected)]);
+    if (given !== wanted) return null;
+    const used = this.ctx.storage.sql
+      .exec("SELECT 1 FROM used_setup_tokens WHERE token_hash = ?", given)
+      .toArray();
+    return used.length === 0 ? given : null;
+  }
+
+  listSessions(currentId: string): SessionListItem[] {
+    return listActiveSessions(this.ctx.storage.sql, currentId, this.now());
+  }
+
+  /**
+   * セッションを無効にする。ほかの端末のものは、直近 5 分以内に確かめ直したセッションだけができる。
+   * 自分自身のものはログアウトと同じなので、確かめ直さなくてよい（AC-13-2、AC-13-3）。
+   */
+  revokeOtherSession(
+    sessionId: string,
+    targetId: string,
+  ): { ok: true } | ReauthRequired | { ok: false; error: "not-found" } {
+    const sql = this.ctx.storage.sql;
+    return this.ctx.storage.transactionSync(() => {
+      const now = this.now();
+      if (targetId !== sessionId && !hasFreshReauth(sql, sessionId, now)) {
+        return { ok: false as const, error: "reauth-required" as const };
+      }
+      if (!isActiveSession(sql, targetId, now)) {
+        return { ok: false as const, error: "not-found" as const };
+      }
+      revokeSession(sql, targetId, now);
+      return { ok: true as const };
+    });
+  }
+
+  getChanges(since: number): Changes {
+    return readChanges(this.ctx.storage.sql, since, this.now());
+  }
+}
