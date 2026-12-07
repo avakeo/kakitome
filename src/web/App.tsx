@@ -1,12 +1,17 @@
 import { useState } from "preact/hooks";
-import type { ItemView } from "../domain/changes";
+import { browserSyncDeps } from "./api";
 import { Dots } from "./components/Dots";
 import { SlotView } from "./components/SlotView";
 import { loadSlot, saveSlot } from "./slots";
+import { Sync } from "./sync";
+import { useSync } from "./use-sync";
 
-export function App() {
+type Props = { sync?: Sync };
+
+export function App({ sync: given }: Props) {
+  const [sync] = useState(() => given ?? new Sync(browserSyncDeps));
+  const state = useSync(sync);
   const [slot, setSlot] = useState(() => loadSlot(localStorage));
-  const items: ItemView[] = [];
 
   const select = (next: number) => {
     setSlot(next);
@@ -16,8 +21,13 @@ export function App() {
   return (
     <main>
       <h1>kakitome</h1>
+      {state.connected ? null : (
+        <p class="offline" role="status">
+          つながっていません
+        </p>
+      )}
       <Dots current={slot} onSelect={select} />
-      <SlotView slot={slot} items={items} now={Date.now()} />
+      <SlotView slot={slot} items={state.items} now={Date.now()} />
     </main>
   );
 }
