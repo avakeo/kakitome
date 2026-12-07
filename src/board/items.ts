@@ -86,7 +86,16 @@ export type NewText = { id: string; slot: number; body: string; lifetime?: Lifet
  * （Worker が Problem Details に変える）。
  */
 export type WriteResult = { ok: true; item: ItemView } | { ok: false; error: WriteError };
-export type WriteError = "invalid-id" | "invalid-slot" | "blank" | "not-found" | "not-text";
+export type WriteError =
+  | "invalid-id"
+  | "invalid-slot"
+  | "blank"
+  | "not-found"
+  | "not-text"
+  | "restore-expired";
+
+/** 消してから元に戻せる時間（AC-5-4、design.md 2 章）。 */
+export const RESTORE_WINDOW_MS = 10_000;
 
 function isSlot(slot: number): boolean {
   return Number.isInteger(slot) && slot >= 0 && slot <= 6;
@@ -172,6 +181,30 @@ export function updateText(sql: SqlStorage, input: TextUpdate, now: number): Wri
     updated.id,
   );
   return { ok: true, item: toView(updated) };
+}
+
+export type DeleteResult = { ok: true; seq: number } | { ok: false; error: "not-found" };
+
+/** 墓石にする。中身は元に戻すために残し、片付けはアラームが行う（T-24）。 */
+export function deleteItem(sql: SqlStorage, id: string, now: number): DeleteResult {
+  if (!findAlive(sql, id, now)) return { ok: false, error: "not-found" };
+  const seq = nextSeq(sql);
+  sql.exec("UPDATE items SET deleted_at = ?, seq = ? WHERE id = ?", now, seq, id);
+  return { ok: true, seq };
+}
+
+/** 消してから 10 秒以内なら、墓石を生きている項目に戻す（AC-5-4）。 */
+export function restoreItem(sql: SqlStorage, id: string, now: number): WriteResult {
+  const row = findItem(sql, id);
+  if (!row || row.deletedAt === null || isExpired(row.expiresAt, now)) {
+    return { ok: false, error: "not-found" };
+  }
+  if (now - row.deletedAt >= RESTORE_WINDOW_MS) {
+    return { ok: false, error: "restore-expired" };
+  }
+  const restored: ItemRow = { ...row, deletedAt: null, seq: nextSeq(sql) };
+  sql.exec("UPDATE items SET deleted_at = NULL, seq = ? WHERE id = ?", restored.seq, id);
+  return { ok: true, item: toView(restored) };
 }
 
 export function readChanges(sql: SqlStorage, since: number, now: number): Changes {

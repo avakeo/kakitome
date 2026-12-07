@@ -1,9 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Changes } from "../domain/changes";
 import {
+  type DeleteResult,
+  deleteItem,
   insertText,
   type NewText,
   readChanges,
+  restoreItem,
   type TextUpdate,
   updateText,
   type WriteResult,
@@ -30,6 +33,16 @@ export class Board extends DurableObject<Env> {
   updateText(input: TextUpdate): WriteResult {
     const sql = this.ctx.storage.sql;
     return this.ctx.storage.transactionSync(() => updateText(sql, input, this.now()));
+  }
+
+  deleteItem(id: string): DeleteResult {
+    const sql = this.ctx.storage.sql;
+    return this.ctx.storage.transactionSync(() => deleteItem(sql, id, this.now()));
+  }
+
+  restoreItem(id: string): WriteResult {
+    const sql = this.ctx.storage.sql;
+    return this.ctx.storage.transactionSync(() => restoreItem(sql, id, this.now()));
   }
 
   getChanges(since: number): Changes {
