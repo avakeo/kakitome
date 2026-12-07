@@ -57,7 +57,7 @@ function isIntegerInRange(value: unknown, range: { min: number; max: number }): 
   );
 }
 
-function isLifetime(value: unknown): value is Lifetime {
+export function isLifetime(value: unknown): value is Lifetime {
   return LIFETIMES.includes(value as Lifetime);
 }
 
