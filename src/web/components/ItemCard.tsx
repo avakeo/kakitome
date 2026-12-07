@@ -16,6 +16,10 @@ export type ItemActions = {
   onSave?: (item: ItemView) => void;
 };
 
+export type MarkdownLoader = () => Promise<Pick<typeof import("../markdown"), "renderMarkdown">>;
+
+const defaultLoadMarkdown: MarkdownLoader = () => import("../markdown");
+
 const EXTENSIONS: Record<string, string> = {
   "image/png": "png",
   "image/jpeg": "jpg",
@@ -28,6 +32,8 @@ type Props = ItemActions & {
   now: number;
   /** つながっていないときは、書き込むボタンを押せなくする。 */
   disabled?: boolean;
+  /** Markdown の部品を読み込む。テストでは差し替える（AC-10-4）。 */
+  loadMarkdown?: MarkdownLoader;
   /** ブラウザが画像のコピーに対応しているか。対応していなければ保存のリンクを出す（AC-4-3）。 */
   canCopyImage?: boolean;
 };
@@ -42,7 +48,9 @@ export function ItemCard({
   onEdit,
   onDelete,
   onSave,
+  loadMarkdown = defaultLoadMarkdown,
 }: Props) {
+  const [markdown, setMarkdown] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -68,6 +76,16 @@ export function ItemCard({
     setSaving(false);
     if (result.ok) cancelEdit();
     else setError(result.message);
+  };
+
+  /** 元の文字と Markdown 表示を切り替える。最初に押したときに部品を読み込む（AC-11-2、AC-10-4）。 */
+  const toggleMarkdown = async () => {
+    if (markdown !== null) {
+      setMarkdown(null);
+      return;
+    }
+    const { renderMarkdown } = await loadMarkdown();
+    setMarkdown(renderMarkdown(text));
   };
 
   if (draft !== null) {
@@ -97,7 +115,15 @@ export function ItemCard({
 
   return (
     <li class="item">
-      {item.kind === "text" ? (
+      {item.kind === "text" && markdown !== null ? (
+        <div
+          class="item-markdown"
+          data-testid="item-markdown"
+          // DOMPurify を通した HTML。dangerouslySetInnerHTML を使うのはここだけ（design.md 9 章）
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: renderMarkdown で無害にしてある
+          dangerouslySetInnerHTML={{ __html: markdown }}
+        />
+      ) : item.kind === "text" ? (
         <div
           class={collapsible && !open ? "item-body collapsed" : "item-body"}
           data-testid="item-body"
@@ -109,7 +135,12 @@ export function ItemCard({
       )}
       <div class="item-footer">
         <span class="remaining">{remainingLabel(item, now)}</span>
-        {collapsible ? (
+        {item.kind === "text" ? (
+          <button type="button" class="link" onClick={() => void toggleMarkdown()}>
+            {markdown === null ? "Markdown で表示" : "元の文字で表示"}
+          </button>
+        ) : null}
+        {collapsible && markdown === null ? (
           <button type="button" class="link" onClick={() => setOpen(!open)}>
             {open ? "閉じる" : "全文を見る"}
           </button>

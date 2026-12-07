@@ -169,3 +169,39 @@ describe("画像のコピーと保存（T-70）", () => {
     expect(screen.getByRole("button", { name: "コピー" })).toBeTruthy();
   });
 });
+
+describe("Markdown 表示の切り替え（T-71）", () => {
+  const loader = () =>
+    vi.fn(async () => ({ renderMarkdown: (text: string) => `<strong>${text}</strong>` }));
+
+  it("AC-11-2 最初は元の文字で出し、ボタンで Markdown 表示と切り替える", async () => {
+    const load = loader();
+    render(<ItemCard item={textItem({ body: "**太字**" })} now={NOW} loadMarkdown={load} />);
+    expect(screen.getByTestId("item-body").textContent).toBe("**太字**");
+
+    fireEvent.click(screen.getByRole("button", { name: "Markdown で表示" }));
+    expect(await screen.findByTestId("item-markdown")).toBeTruthy();
+    expect(screen.getByTestId("item-markdown").querySelector("strong")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "元の文字で表示" }));
+    expect(screen.getByTestId("item-body").textContent).toBe("**太字**");
+  });
+
+  it("AC-10-4 Markdown の部品は、ボタンを押すまで読み込まない", async () => {
+    const load = loader();
+    render(<ItemCard item={textItem({ body: "# 見出し" })} now={NOW} loadMarkdown={load} />);
+    expect(load).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Markdown で表示" }));
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+  });
+
+  it("AC-11-3 Markdown 表示でも、コピーボタンは元の文字をコピーする", async () => {
+    const onCopy = vi.fn();
+    const item = textItem({ body: "**太字**" });
+    render(<ItemCard item={item} now={NOW} loadMarkdown={loader()} onCopy={onCopy} />);
+    fireEvent.click(screen.getByRole("button", { name: "Markdown で表示" }));
+    await screen.findByTestId("item-markdown");
+    fireEvent.click(screen.getByRole("button", { name: "コピー" }));
+    expect(onCopy).toHaveBeenCalledWith(item);
+  });
+});
