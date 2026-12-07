@@ -21,13 +21,15 @@ type Clipboard = { writeText(text: string): Promise<void> };
 /** 画像をクリップボードに入れる。PNG の Promise をそのまま渡す（Safari は押した直後に write を呼ぶ必要がある）。 */
 export type ImageClipboard = { write(png: Promise<Blob>): Promise<void> };
 
-type Props = {
+export type AppProps = {
   sync?: Sync;
   api?: Api;
   clipboard?: Clipboard;
   imageDeps?: ImageDeps;
   /** null なら、このブラウザは画像のコピーに対応していない（AC-4-3）。 */
   imageClipboard?: ImageClipboard | null;
+  /** ログインが切れたとき（Gate がログイン画面に戻す）。 */
+  onUnauthorized?: () => void;
 };
 
 /** このブラウザが PNG の画像をクリップボードに入れられるなら、その方法を返す。 */
@@ -54,11 +56,17 @@ export function App({
   clipboard,
   imageDeps = browserImageDeps,
   imageClipboard: givenImageClipboard,
-}: Props) {
+  onUnauthorized,
+}: AppProps) {
   const [imageClipboard] = useState(() =>
     givenImageClipboard === undefined ? browserImageClipboard() : givenImageClipboard,
   );
   const [sync] = useState(() => givenSync ?? new Sync(browserSyncDeps));
+  const unauthorizedRef = useRef(onUnauthorized);
+  unauthorizedRef.current = onUnauthorized;
+  useState(() => {
+    sync.onUnauthorized = () => unauthorizedRef.current?.();
+  });
   const state = useSync(sync);
   const [slot, setSlot] = useState(() => loadSlot(localStorage));
   const now = useNow();
