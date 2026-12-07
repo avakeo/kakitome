@@ -20,9 +20,14 @@ import {
   writeSettings,
 } from "./items";
 import {
+  credentialDescriptors,
+  type DeletePasskeyError,
+  deleteCredential,
   findCredential,
   insertCredential,
+  listCredentials,
   normalizeLabel,
+  type PasskeyView,
   resetAuth,
   touchCredential,
   webauthnUserId,
@@ -40,6 +45,7 @@ import {
   hashToken,
   insertSession,
   isTokenShape,
+  markReauth,
   newToken,
   revokeSession,
   type SessionView,
@@ -241,31 +247,15 @@ export class Board extends DurableObject<Env> {
     response: AuthenticationResponseJSON;
     label: string;
   }): Promise<LoginResult> {
-    const sql = this.ctx.storage.sql;
-    const now = this.now();
-    // 失敗の数を先に増やし、チャレンジを消してから確かめる
-    const start = this.ctx.storage.transactionSync(() => {
-      const attempt = beginAttempt(sql, now);
-      if (!attempt.ok) return attempt;
-      const challenge = challengeOf(input.response);
-      const taken = challenge !== null && takeChallenge(sql, challenge, "login", now);
-      const credential =
-        typeof input.response?.id === "string" ? findCredential(sql, input.response.id) : null;
-      return { ok: true as const, challenge: taken ? challenge : null, credential };
-    });
-    if (!start.ok) return { ok: false, error: "locked", retryAt: start.retryAt };
-    if (!start.challenge) return { ok: false, error: "invalid-challenge" };
-    if (!start.credential) return { ok: false, error: "verification-failed" };
-
-    const counter = await verifyAuthentication(
-      readConfig(this.env),
-      input.response,
-      start.challenge,
-      start.credential,
+    // 失敗の数を先に増やしてから確かめる
+    const attempt = this.ctx.storage.transactionSync(() =>
+      beginAttempt(this.ctx.storage.sql, this.now()),
     );
-    if (counter === null) return { ok: false, error: "verification-failed" };
+    if (!attempt.ok) return { ok: false, error: "locked", retryAt: attempt.retryAt };
+    const verified = await this.verifyAssertion(input.response, "login");
+    if (!verified.ok) return verified;
 
-    const credentialId = start.credential.id;
+    const { credentialId, counter } = verified;
     const label = normalizeLabel(input.label);
     const issued = await this.issueSession(label, (sql, at) => {
       touchCredential(sql, credentialId, counter, at);
@@ -308,6 +298,130 @@ export class Board extends DurableObject<Env> {
       replaceRecoveryCodes(sql, recovery.hashes);
       return { ok: true as const, recoveryCodes: recovery.codes };
     });
+  }
+
+  /** 確かめ直しのオプションを返す。 */
+  async reauthOptions(): Promise<{ ok: true; options: RequestOptions }> {
+    const sql = this.ctx.storage.sql;
+    const challenge = this.ctx.storage.transactionSync(() =>
+      issueChallenge(sql, "reauth", this.now()),
+    );
+    return { ok: true, options: await authenticationOptions(readConfig(this.env), challenge) };
+  }
+
+  /** パスキーで確かめ直し、そのセッションの確かめ直した時刻を今にする（AC-8-8）。 */
+  async reauthVerify(input: {
+    sessionId: string;
+    response: AuthenticationResponseJSON;
+  }): Promise<{ ok: true } | { ok: false; error: "invalid-challenge" | "verification-failed" }> {
+    const verified = await this.verifyAssertion(input.response, "reauth");
+    if (!verified.ok) return verified;
+    const sql = this.ctx.storage.sql;
+    const marked = this.ctx.storage.transactionSync(() => {
+      const now = this.now();
+      touchCredential(sql, verified.credentialId, verified.counter, now);
+      return markReauth(sql, input.sessionId, now);
+    });
+    return marked ? { ok: true } : { ok: false, error: "verification-failed" };
+  }
+
+  listPasskeys(): PasskeyView[] {
+    return listCredentials(this.ctx.storage.sql);
+  }
+
+  /** パスキーを足すオプションを返す。直近 5 分以内に確かめ直したセッションだけ（AC-8-8）。 */
+  async addPasskeyOptions(
+    sessionId: string,
+  ): Promise<{ ok: true; options: CreationOptions } | ReauthRequired> {
+    const sql = this.ctx.storage.sql;
+    const prepared = this.ctx.storage.transactionSync(() => {
+      const now = this.now();
+      if (!hasFreshReauth(sql, sessionId, now)) return null;
+      return {
+        challenge: issueChallenge(sql, "add-passkey", now),
+        userId: webauthnUserId(sql),
+        exclude: credentialDescriptors(sql),
+      };
+    });
+    if (!prepared) return { ok: false, error: "reauth-required" };
+    return { ok: true, options: await registrationOptions(readConfig(this.env), prepared) };
+  }
+
+  /** パスキーを足す。確かめ終わったときにも、5 分以内に確かめ直したセッションかを見る（AC-8-8）。 */
+  async addPasskeyVerify(input: {
+    sessionId: string;
+    response: RegistrationResponseJSON;
+    label: string;
+  }): Promise<
+    | { ok: true }
+    | ReauthRequired
+    | { ok: false; error: "invalid-challenge" | "verification-failed" }
+  > {
+    const sql = this.ctx.storage.sql;
+    const challenge = challengeOf(input.response);
+    const start = this.ctx.storage.transactionSync(() => {
+      const now = this.now();
+      if (!hasFreshReauth(sql, input.sessionId, now)) return "reauth-required" as const;
+      return challenge !== null && takeChallenge(sql, challenge, "add-passkey", now);
+    });
+    if (start === "reauth-required") return { ok: false, error: start };
+    if (!start || !challenge) return { ok: false, error: "invalid-challenge" };
+
+    const credential = await verifyRegistration(readConfig(this.env), input.response, challenge);
+    if (!credential) return { ok: false, error: "verification-failed" };
+    const label = normalizeLabel(input.label);
+    return this.ctx.storage.transactionSync(() => {
+      const now = this.now();
+      if (!hasFreshReauth(sql, input.sessionId, now)) {
+        return { ok: false as const, error: "reauth-required" as const };
+      }
+      if (findCredential(sql, credential.id)) {
+        return { ok: false as const, error: "verification-failed" as const };
+      }
+      insertCredential(sql, { ...credential, label }, now);
+      return { ok: true as const };
+    });
+  }
+
+  /** パスキーを消す。5 分以内に確かめ直したセッションだけができ、最後の 1 つは消せない（AC-8-8、AC-8-9）。 */
+  deletePasskey(
+    sessionId: string,
+    id: string,
+  ): { ok: true } | ReauthRequired | { ok: false; error: DeletePasskeyError } {
+    const sql = this.ctx.storage.sql;
+    return this.ctx.storage.transactionSync(() => {
+      if (!hasFreshReauth(sql, sessionId, this.now())) {
+        return { ok: false as const, error: "reauth-required" as const };
+      }
+      const error = deleteCredential(sql, id);
+      return error ? { ok: false as const, error } : { ok: true as const };
+    });
+  }
+
+  /** ログインの応答の、チャレンジと署名を確かめる。チャレンジは確かめる前に消す。 */
+  private async verifyAssertion(
+    response: AuthenticationResponseJSON,
+    purpose: "login" | "reauth",
+  ): Promise<
+    | { ok: true; credentialId: string; counter: number }
+    | { ok: false; error: "invalid-challenge" | "verification-failed" }
+  > {
+    const sql = this.ctx.storage.sql;
+    const challenge = challengeOf(response);
+    const start = this.ctx.storage.transactionSync(() => ({
+      taken: challenge !== null && takeChallenge(sql, challenge, purpose, this.now()),
+      credential: typeof response?.id === "string" ? findCredential(sql, response.id) : null,
+    }));
+    if (!start.taken || !challenge) return { ok: false, error: "invalid-challenge" };
+    if (!start.credential) return { ok: false, error: "verification-failed" };
+    const counter = await verifyAuthentication(
+      readConfig(this.env),
+      response,
+      challenge,
+      start.credential,
+    );
+    if (counter === null) return { ok: false, error: "verification-failed" };
+    return { ok: true, credentialId: start.credential.id, counter };
   }
 
   /** セッションを作る。同じトランザクションで before も行う。 */

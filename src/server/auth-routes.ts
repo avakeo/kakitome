@@ -87,3 +87,20 @@ authRoutes.post("/recovery", async (c) => {
   c.header("cache-control", "no-store");
   return c.json({ session: result.session });
 });
+
+// 確かめ直し（ログインが要る。PUBLIC_PATHS に入れない）
+authRoutes.post("/reauth/options", async (c) => {
+  const result = await boardStub(c.env).reauthOptions();
+  return c.json(result.options);
+});
+
+authRoutes.post("/reauth/verify", async (c) => {
+  const body = await readJson(c);
+  if (!body || !isObject(body.response)) return problem(c, 400, "本文の形が違います");
+  const result = await boardStub(c.env).reauthVerify({
+    sessionId: c.get("session").id,
+    response: body.response as unknown as AuthenticationResponseJSON,
+  });
+  if (!result.ok) return problem(c, 401, "パスキーを確かめられませんでした");
+  return c.body(null, 204);
+});

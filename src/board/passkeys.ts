@@ -66,3 +66,48 @@ export function normalizeLabel(label: unknown): string {
 export function touchCredential(sql: SqlStorage, id: string, counter: number, now: number): void {
   sql.exec("UPDATE credentials SET counter = ?, last_used_at = ? WHERE id = ?", counter, now, id);
 }
+
+export type PasskeyView = {
+  id: string;
+  label: string;
+  createdAt: number;
+  lastUsedAt: number | null;
+};
+
+export function listCredentials(sql: SqlStorage): PasskeyView[] {
+  return sql
+    .exec<{ id: string; label: string; created_at: number; last_used_at: number | null }>(
+      "SELECT id, label, created_at, last_used_at FROM credentials ORDER BY created_at, rowid",
+    )
+    .toArray()
+    .map((row) => ({
+      id: row.id,
+      label: row.label,
+      createdAt: row.created_at,
+      lastUsedAt: row.last_used_at,
+    }));
+}
+
+/** 登録の excludeCredentials に入れる、登録済みのパスキー。 */
+export function credentialDescriptors(
+  sql: SqlStorage,
+): { id: string; transports: AuthenticatorTransport[] }[] {
+  return sql
+    .exec<{ id: string; transports: string | null }>("SELECT id, transports FROM credentials")
+    .toArray()
+    .map((row) => ({
+      id: row.id,
+      transports: JSON.parse(row.transports ?? "[]") as AuthenticatorTransport[],
+    }));
+}
+
+export type DeletePasskeyError = "not-found" | "last-passkey";
+
+/** パスキーを消す。最後の 1 つは消さない（AC-8-9）。 */
+export function deleteCredential(sql: SqlStorage, id: string): DeletePasskeyError | null {
+  if (!findCredential(sql, id)) return "not-found";
+  const count = sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM credentials").one().n;
+  if (count <= 1) return "last-passkey";
+  sql.exec("DELETE FROM credentials WHERE id = ?", id);
+  return null;
+}

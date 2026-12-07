@@ -114,3 +114,14 @@ export function hasFreshReauth(sql: SqlStorage, id: string, now: number): boolea
   if (!record || record.revoked_at !== null || now >= record.expires_at) return false;
   return record.reauth_at !== null && now - record.reauth_at < REAUTH_WINDOW_MS;
 }
+
+/** パスキーで確かめ直した時刻を記録する。 */
+export function markReauth(sql: SqlStorage, id: string, now: number): boolean {
+  const cursor = sql.exec(
+    "UPDATE sessions SET reauth_at = ? WHERE id = ? AND revoked_at IS NULL AND expires_at > ?",
+    now,
+    id,
+    now,
+  );
+  return cursor.rowsWritten > 0;
+}
