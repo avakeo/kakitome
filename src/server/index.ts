@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { accountRoutes } from "./account-routes";
 import { type AppEnv, requireSession } from "./auth";
 import { authRoutes } from "./auth-routes";
 
@@ -10,5 +11,6 @@ app.use("/api/*", requireSession);
 app.get("/api/health", (c) => c.json({ ok: true }));
 app.get("/api/session", (c) => c.json(c.get("session")));
 app.route("/api/auth", authRoutes);
+app.route("/api", accountRoutes);
 
 export default app;

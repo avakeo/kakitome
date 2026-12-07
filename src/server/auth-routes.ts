@@ -73,3 +73,17 @@ authRoutes.post("/login/verify", async (c) => {
   c.header("cache-control", "no-store");
   return c.json({ session: result.session });
 });
+
+authRoutes.post("/recovery", async (c) => {
+  const body = await readJson(c);
+  if (!body || typeof body.code !== "string") return problem(c, 400, "本文の形が違います");
+  const result = await boardStub(c.env).recoveryLogin({ code: body.code, label: label(body) });
+  if (!result.ok) {
+    return result.error === "locked"
+      ? locked(c, result.retryAt)
+      : problem(c, 401, "回復コードが違うか、使用済みです");
+  }
+  c.header("set-cookie", sessionCookie(result.token, result.session.expiresAt));
+  c.header("cache-control", "no-store");
+  return c.json({ session: result.session });
+});

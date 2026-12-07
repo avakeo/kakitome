@@ -2,6 +2,7 @@ import { ulid } from "../domain/ulid";
 
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const LAST_USED_INTERVAL_MS = 60 * 1000;
+export const REAUTH_WINDOW_MS = 5 * 60 * 1000;
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 export type SessionView = {
@@ -105,4 +106,11 @@ export function revokeSession(sql: SqlStorage, id: string, now: number): boolean
     id,
   );
   return cursor.rowsWritten > 0;
+}
+
+/** 有効なセッションが、直近 5 分以内にパスキーか回復コードで確かめ直したものか。 */
+export function hasFreshReauth(sql: SqlStorage, id: string, now: number): boolean {
+  const record = sql.exec<SessionRecord>("SELECT * FROM sessions WHERE id = ?", id).toArray()[0];
+  if (!record || record.revoked_at !== null || now >= record.expires_at) return false;
+  return record.reauth_at !== null && now - record.reauth_at < REAUTH_WINDOW_MS;
 }

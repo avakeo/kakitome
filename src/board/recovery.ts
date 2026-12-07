@@ -29,3 +29,13 @@ export function replaceRecoveryCodes(sql: SqlStorage, hashes: string[]): void {
     sql.exec("INSERT INTO recovery_codes (code_hash, used_at) VALUES (?, NULL)", hash);
   }
 }
+
+/** 使っていない回復コードなら、使用済みにして true を返す。 */
+export function useRecoveryCode(sql: SqlStorage, hash: string, now: number): boolean {
+  const cursor = sql.exec(
+    "UPDATE recovery_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL",
+    now,
+    hash,
+  );
+  return cursor.rowsWritten > 0;
+}

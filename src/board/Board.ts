@@ -27,10 +27,16 @@ import {
   touchCredential,
   webauthnUserId,
 } from "./passkeys";
-import { newRecoveryCodes, replaceRecoveryCodes } from "./recovery";
+import {
+  hashRecoveryCode,
+  newRecoveryCodes,
+  replaceRecoveryCodes,
+  useRecoveryCode,
+} from "./recovery";
 import { migrate } from "./schema";
 import {
   findActiveSession,
+  hasFreshReauth,
   hashToken,
   insertSession,
   isTokenShape,
@@ -62,6 +68,13 @@ export type LoginResult =
   | { ok: true; token: string; session: SessionView }
   | Locked
   | { ok: false; error: "invalid-challenge" | "verification-failed" };
+
+export type RecoveryLoginResult =
+  | { ok: true; token: string; session: SessionView }
+  | Locked
+  | { ok: false; error: "invalid-code" };
+
+export type ReauthRequired = { ok: false; error: "reauth-required" };
 
 export type SetupVerifyResult =
   | { ok: true; recoveryCodes: string[]; token: string; session: SessionView }
@@ -259,6 +272,42 @@ export class Board extends DurableObject<Env> {
       resetAttempts(sql);
     });
     return { ok: true, ...issued };
+  }
+
+  /**
+   * 回復コードでログインする。使った回復コードは使用済みにする。
+   * ログインした直後にパスキーを足せるよう、確かめ直した状態のセッションを作る（AC-8-11、AC-8-12）。
+   */
+  async recoveryLogin(input: { code: string; label: string }): Promise<RecoveryLoginResult> {
+    const codeHash = await hashRecoveryCode(typeof input.code === "string" ? input.code : "");
+    const token = newToken();
+    const tokenHash = await hashToken(token);
+    const label = normalizeLabel(input.label);
+    const sql = this.ctx.storage.sql;
+    return this.ctx.storage.transactionSync((): RecoveryLoginResult => {
+      const now = this.now();
+      const attempt = beginAttempt(sql, now);
+      if (!attempt.ok) return { ok: false, error: "locked", retryAt: attempt.retryAt };
+      if (!useRecoveryCode(sql, codeHash, now)) return { ok: false, error: "invalid-code" };
+      resetAttempts(sql);
+      const session = insertSession(sql, { tokenHash, label, reauthAt: now }, now);
+      return { ok: true, token, session };
+    });
+  }
+
+  /** 回復コードを作り直す。前の回復コードはすべて使えなくなる（AC-8-13）。 */
+  async regenerateRecoveryCodes(
+    sessionId: string,
+  ): Promise<{ ok: true; recoveryCodes: string[] } | ReauthRequired> {
+    const recovery = await newRecoveryCodes();
+    const sql = this.ctx.storage.sql;
+    return this.ctx.storage.transactionSync(() => {
+      if (!hasFreshReauth(sql, sessionId, this.now())) {
+        return { ok: false as const, error: "reauth-required" as const };
+      }
+      replaceRecoveryCodes(sql, recovery.hashes);
+      return { ok: true as const, recoveryCodes: recovery.codes };
+    });
   }
 
   /** セッションを作る。同じトランザクションで before も行う。 */
