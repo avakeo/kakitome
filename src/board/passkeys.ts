@@ -62,3 +62,7 @@ export function normalizeLabel(label: unknown): string {
   const text = typeof label === "string" ? label.trim().slice(0, 64) : "";
   return text === "" ? "端末" : text;
 }
+
+export function touchCredential(sql: SqlStorage, id: string, counter: number, now: number): void {
+  sql.exec("UPDATE credentials SET counter = ?, last_used_at = ? WHERE id = ?", counter, now, id);
+}

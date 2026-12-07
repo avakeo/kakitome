@@ -89,9 +89,10 @@ export async function createAuthenticator(options: AuthenticatorOptions = {}) {
   const credentialId = crypto.getRandomValues(new Uint8Array(16));
   const id = isoBase64URL.fromBuffer(credentialId);
   let counter = 0;
+  let userVerified = options.userVerified !== false;
   let userHandle: string | undefined;
 
-  const flags = (extra = 0) => FLAG_UP | (options.userVerified === false ? 0 : FLAG_UV) | extra;
+  const flags = (extra = 0) => FLAG_UP | (userVerified ? FLAG_UV : 0) | extra;
   const nextCounter = () => (options.countUp ? ++counter : counter);
 
   const clientData = (type: string, challenge: string, origin: string) =>
@@ -99,6 +100,14 @@ export async function createAuthenticator(options: AuthenticatorOptions = {}) {
 
   return {
     id,
+    /** 指紋・顔・PIN で確かめたことにするかを変える。 */
+    setUserVerified(value: boolean) {
+      userVerified = value;
+    },
+    /** counter を 1 つ戻す（複製された認証器のふりをする）。 */
+    rewind() {
+      counter = Math.max(0, counter - 1);
+    },
     /** 登録（navigator.credentials.create）の応答を作る。 */
     async register(
       creation: Omit<PublicKeyCredentialCreationOptionsJSON, "extensions">,

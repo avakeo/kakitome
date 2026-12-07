@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import type { RegistrationResponseJSON } from "@simplewebauthn/server";
+import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import type { Changes } from "../domain/changes";
 import type { Settings } from "../domain/validation";
 import { issueChallenge, takeChallenge } from "./challenges";
@@ -19,7 +19,14 @@ import {
   type WriteResult,
   writeSettings,
 } from "./items";
-import { insertCredential, normalizeLabel, resetAuth, webauthnUserId } from "./passkeys";
+import {
+  findCredential,
+  insertCredential,
+  normalizeLabel,
+  resetAuth,
+  touchCredential,
+  webauthnUserId,
+} from "./passkeys";
 import { newRecoveryCodes, replaceRecoveryCodes } from "./recovery";
 import { migrate } from "./schema";
 import {
@@ -32,20 +39,33 @@ import {
   type SessionView,
 } from "./sessions";
 import { nextWakeAt, sweep } from "./sweep";
+import { beginAttempt, resetAttempts } from "./throttle";
 import {
+  authenticationOptions,
   type CreationOptions,
   challengeOf,
+  type RequestOptions,
   readConfig,
   registrationOptions,
+  verifyAuthentication,
   verifyRegistration,
 } from "./webauthn";
 
 export type SetupOptionsResult =
   | { ok: true; options: CreationOptions }
+  | Locked
   | { ok: false; error: "invalid-token" };
+
+export type Locked = { ok: false; error: "locked"; retryAt: number };
+
+export type LoginResult =
+  | { ok: true; token: string; session: SessionView }
+  | Locked
+  | { ok: false; error: "invalid-challenge" | "verification-failed" };
 
 export type SetupVerifyResult =
   | { ok: true; recoveryCodes: string[]; token: string; session: SessionView }
+  | Locked
   | { ok: false; error: "invalid-token" | "invalid-challenge" | "verification-failed" };
 
 /** 項目、設定、認証の情報を持つ、ただ 1 つの Durable Object（design.md ADR-2）。 */
@@ -140,8 +160,8 @@ export class Board extends DurableObject<Env> {
 
   /** 設定トークンが正しく、まだ使っていなければ、登録のオプションを返す（AC-8-6）。 */
   async setupOptions(input: { token: string }): Promise<SetupOptionsResult> {
-    const tokenHash = await this.usableSetupTokenHash(input.token);
-    if (!tokenHash) return { ok: false, error: "invalid-token" };
+    const tokenHash = await this.checkSetupToken(input.token);
+    if (typeof tokenHash !== "string") return tokenHash;
     const sql = this.ctx.storage.sql;
     const { challenge, userId } = this.ctx.storage.transactionSync(() => ({
       challenge: issueChallenge(sql, "setup", this.now()),
@@ -160,8 +180,8 @@ export class Board extends DurableObject<Env> {
     response: RegistrationResponseJSON;
     label: string;
   }): Promise<SetupVerifyResult> {
-    const tokenHash = await this.usableSetupTokenHash(input.token);
-    if (!tokenHash) return { ok: false, error: "invalid-token" };
+    const tokenHash = await this.checkSetupToken(input.token);
+    if (typeof tokenHash !== "string") return tokenHash;
     const sql = this.ctx.storage.sql;
     // 確かめる前にチャレンジを消す。確かめに失敗しても、同じチャレンジは使えない
     const challenge = challengeOf(input.response);
@@ -192,6 +212,83 @@ export class Board extends DurableObject<Env> {
       const session = insertSession(sql, { tokenHash: sessionHash, label, reauthAt: now }, now);
       return { ok: true, recoveryCodes: recovery.codes, token, session };
     });
+  }
+
+  /** ログインのオプションを返す。チャレンジは 5 分、1 回だけ使える。 */
+  async loginOptions(): Promise<{ ok: true; options: RequestOptions }> {
+    const sql = this.ctx.storage.sql;
+    const challenge = this.ctx.storage.transactionSync(() =>
+      issueChallenge(sql, "login", this.now()),
+    );
+    return { ok: true, options: await authenticationOptions(readConfig(this.env), challenge) };
+  }
+
+  /** パスキーでログインし、確かめ直した状態のセッションを作る（AC-8-5、AC-8-12）。 */
+  async loginVerify(input: {
+    response: AuthenticationResponseJSON;
+    label: string;
+  }): Promise<LoginResult> {
+    const sql = this.ctx.storage.sql;
+    const now = this.now();
+    // 失敗の数を先に増やし、チャレンジを消してから確かめる
+    const start = this.ctx.storage.transactionSync(() => {
+      const attempt = beginAttempt(sql, now);
+      if (!attempt.ok) return attempt;
+      const challenge = challengeOf(input.response);
+      const taken = challenge !== null && takeChallenge(sql, challenge, "login", now);
+      const credential =
+        typeof input.response?.id === "string" ? findCredential(sql, input.response.id) : null;
+      return { ok: true as const, challenge: taken ? challenge : null, credential };
+    });
+    if (!start.ok) return { ok: false, error: "locked", retryAt: start.retryAt };
+    if (!start.challenge) return { ok: false, error: "invalid-challenge" };
+    if (!start.credential) return { ok: false, error: "verification-failed" };
+
+    const counter = await verifyAuthentication(
+      readConfig(this.env),
+      input.response,
+      start.challenge,
+      start.credential,
+    );
+    if (counter === null) return { ok: false, error: "verification-failed" };
+
+    const credentialId = start.credential.id;
+    const label = normalizeLabel(input.label);
+    const issued = await this.issueSession(label, (sql, at) => {
+      touchCredential(sql, credentialId, counter, at);
+      resetAttempts(sql);
+    });
+    return { ok: true, ...issued };
+  }
+
+  /** セッションを作る。同じトランザクションで before も行う。 */
+  private async issueSession(
+    label: string,
+    before: (sql: SqlStorage, now: number) => void,
+  ): Promise<{ token: string; session: SessionView }> {
+    const token = newToken();
+    const tokenHash = await hashToken(token);
+    const sql = this.ctx.storage.sql;
+    const session = this.ctx.storage.transactionSync(() => {
+      const now = this.now();
+      before(sql, now);
+      return insertSession(sql, { tokenHash, label, reauthAt: now }, now);
+    });
+    return { token, session };
+  }
+
+  /** 失敗の数を数えてから、設定トークンを確かめる。正しければ失敗の数を 0 に戻す。 */
+  private async checkSetupToken(
+    token: unknown,
+  ): Promise<string | Locked | { ok: false; error: "invalid-token" }> {
+    const attempt = this.ctx.storage.transactionSync(() =>
+      beginAttempt(this.ctx.storage.sql, this.now()),
+    );
+    if (!attempt.ok) return { ok: false, error: "locked", retryAt: attempt.retryAt };
+    const tokenHash = await this.usableSetupTokenHash(token);
+    if (!tokenHash) return { ok: false, error: "invalid-token" };
+    this.ctx.storage.transactionSync(() => resetAttempts(this.ctx.storage.sql));
+    return tokenHash;
   }
 
   /** 設定トークンが入っていて、渡されたものと同じで、まだ使っていなければ、そのハッシュを返す。 */

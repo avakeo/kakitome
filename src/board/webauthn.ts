@@ -1,8 +1,12 @@
 import {
+  type AuthenticationResponseJSON,
   type AuthenticatorTransport,
+  generateAuthenticationOptions,
   generateRegistrationOptions,
   type PublicKeyCredentialCreationOptionsJSON,
+  type PublicKeyCredentialRequestOptionsJSON,
   type RegistrationResponseJSON,
+  verifyAuthenticationResponse,
   verifyRegistrationResponse,
   type WebAuthnCredential,
 } from "@simplewebauthn/server";
@@ -16,6 +20,9 @@ export const ALGORITHMS = [-7, -257];
  * extensions を含めると、Durable Object の RPC で送れる型とみなされない。
  */
 export type CreationOptions = Omit<PublicKeyCredentialCreationOptionsJSON, "extensions">;
+
+/** ログインのオプション。登録のオプションと同じ理由で extensions を外す。 */
+export type RequestOptions = Omit<PublicKeyCredentialRequestOptionsJSON, "extensions">;
 
 export type WebAuthnConfig = { rpID: string; origins: string[] };
 
@@ -77,6 +84,44 @@ export async function verifyRegistration(
       supportedAlgorithmIDs: ALGORITHMS,
     });
     return result.verified ? result.registrationInfo.credential : null;
+  } catch {
+    return null;
+  }
+}
+
+/** パスキーを選ぶだけで入れるように、allowCredentials は空にする。 */
+export function authenticationOptions(
+  config: WebAuthnConfig,
+  challenge: string,
+): Promise<RequestOptions> {
+  return generateAuthenticationOptions({
+    rpID: config.rpID,
+    challenge: new Uint8Array(isoBase64URL.toBuffer(challenge)),
+    userVerification: "required",
+    allowCredentials: [],
+  });
+}
+
+/**
+ * ログインの応答を確かめ、新しい counter を返す。だめなら null。
+ * counter は増えていなければ断る。両方 0 のまま（同期されるパスキー）は許す。
+ */
+export async function verifyAuthentication(
+  config: WebAuthnConfig,
+  response: AuthenticationResponseJSON,
+  challenge: string,
+  credential: WebAuthnCredential,
+): Promise<number | null> {
+  try {
+    const result = await verifyAuthenticationResponse({
+      response,
+      expectedChallenge: challenge,
+      expectedOrigin: config.origins,
+      expectedRPID: config.rpID,
+      credential,
+      requireUserVerification: true,
+    });
+    return result.verified ? result.authenticationInfo.newCounter : null;
   } catch {
     return null;
   }
