@@ -8,6 +8,7 @@ import {
   consumeItem,
   type DeleteResult,
   deleteItem,
+  findAliveImageMime,
   insertImage,
   insertText,
   type NewImage,
@@ -115,6 +116,11 @@ export class Board extends DurableObject<Env> {
 
   addImage(input: NewImage): WriteResult {
     return this.write((sql, now) => insertImage(sql, input, now));
+  }
+
+  /** 画像を返してよいか。生きている画像の項目なら、その形式を返す。 */
+  imageMime(id: string): string | null {
+    return findAliveImageMime(this.ctx.storage.sql, id, this.now());
   }
 
   updateText(input: TextUpdate): WriteResult {

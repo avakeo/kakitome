@@ -1,6 +1,8 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { ulid } from "../domain/ulid";
+import { boardStub } from "./board";
 import { get, ORIGIN, registerFirstPasskey } from "./test-helpers";
 
 const MIB = 1024 * 1024;
@@ -121,5 +123,69 @@ describe("画像の受け取り（T-41）", () => {
 
   it("AC-8-2 ログインしていなければ 401", async () => {
     expect((await upload("", { meta: {}, original: png(10), thumb: png(10) })).status).toBe(401);
+  });
+});
+
+async function uploaded(name: string) {
+  const { cookie } = await registerFirstPasskey(name);
+  const id = ulid(Date.now());
+  const original = bytes(PNG, 300);
+  const res = await upload(cookie, {
+    meta: { id, slot: 0, lifetime: "10m" },
+    original: new Blob([original], { type: "image/png" }),
+    thumb: png(50),
+  });
+  expect(res.status).toBe(201);
+  return { cookie, id, original };
+}
+
+describe("画像を返す（T-42）", () => {
+  it("ログインしていれば、元の版と縮小版を、確かめた形式と nosniff と private のキャッシュで返す", async () => {
+    const { cookie, id, original } = await uploaded("image-get");
+    const res = await get(`/api/images/${id}?v=original`, { cookie });
+
+    expect(res.status).toBe(200);
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(original);
+    expect(res.headers.get("content-type")).toBe("image/png");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("cache-control")).toBe("private, max-age=86400");
+
+    const thumb = await get(`/api/images/${id}?v=thumb`, { cookie });
+    expect(thumb.status).toBe(200);
+    expect((await thumb.arrayBuffer()).byteLength).toBe(50);
+  });
+
+  it("AC-8-3 画像の URL を知っていても、ログインしていなければ取得できない", async () => {
+    const { id } = await uploaded("image-get-401");
+    const res = await get(`/api/images/${id}?v=original`);
+    expect(res.status).toBe(401);
+    expect(res.headers.get("content-type")).not.toBe("image/png");
+  });
+
+  it("AC-6-6 寿命を過ぎた画像は、まだ消していなくても 404", async () => {
+    const { cookie, id } = await uploaded("image-get-expired");
+    const later = Date.now() + 10 * 60 * 1000;
+    await runInDurableObject(boardStub(env), (instance) => {
+      instance.now = () => later;
+    });
+    expect((await get(`/api/images/${id}?v=thumb`, { cookie })).status).toBe(404);
+    await runInDurableObject(boardStub(env), (instance) => {
+      instance.now = () => Date.now();
+    });
+  });
+
+  it("消した画像の項目は 404", async () => {
+    const { cookie, id } = await uploaded("image-get-deleted");
+    await exports.default.fetch(`${ORIGIN}/api/items/${id}`, {
+      method: "DELETE",
+      headers: { cookie, origin: ORIGIN },
+    });
+    expect((await get(`/api/images/${id}?v=original`, { cookie })).status).toBe(404);
+  });
+
+  it("v が thumb でも original でもない、id が ULID の形でないときは 400", async () => {
+    const { cookie, id } = await uploaded("image-get-invalid");
+    expect((await get(`/api/images/${id}?v=raw`, { cookie })).status).toBe(400);
+    expect((await get("/api/images/..%2Fx?v=thumb", { cookie })).status).toBe(400);
   });
 });

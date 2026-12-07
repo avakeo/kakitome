@@ -244,6 +244,12 @@ function findAlive(sql: SqlStorage, id: string, now: number): ItemRow | null {
   return row;
 }
 
+/** 生きている画像の項目の形式。消した、寿命を過ぎた、画像でない項目なら null（AC-6-6）。 */
+export function findAliveImageMime(sql: SqlStorage, id: string, now: number): string | null {
+  const row = findAlive(sql, id, now);
+  return row?.kind === "image" ? row.imageMime : null;
+}
+
 export type TextUpdate = { id: string; body: string };
 
 /**

@@ -135,3 +135,23 @@ imageRoutes.post("/items/image", async (c) => {
   if (!result.ok) await c.env.IMAGES.delete(keys);
   return respond(c, result);
 });
+
+/**
+ * 画像を返す。ログインは requireSession が確かめる（AC-8-3）。
+ * 消した、寿命を過ぎた項目の画像は、R2 に残っていても 404 にする（AC-6-6）。
+ */
+imageRoutes.get("/images/:id", async (c) => {
+  const id = c.req.param("id");
+  const version = c.req.query("v");
+  if (!isUlid(id) || (version !== "thumb" && version !== "original")) {
+    return problem(c, 400, "画像の指定の形が違います");
+  }
+  const notFound = () => problem(c, 404, "画像が見つかりません", { type: "not-found" });
+  if (!(await boardStub(c.env).imageMime(id))) return notFound();
+  const object = await c.env.IMAGES.get(imageKey(id, version));
+  if (!object) return notFound();
+  return c.body(object.body, 200, {
+    "content-type": object.httpMetadata?.contentType ?? "application/octet-stream",
+    "cache-control": "private, max-age=86400",
+  });
+});
