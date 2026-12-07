@@ -5,7 +5,14 @@
 import { buildChanges, type Changes, type ItemRow, type ItemView } from "../domain/changes";
 import { expiresAt, isExpired, type Lifetime, resolveLifetime } from "../domain/lifetime";
 import { isUlid } from "../domain/ulid";
-import { DEFAULT_SETTINGS, isBlank, type Settings } from "../domain/validation";
+import {
+  DEFAULT_SETTINGS,
+  type Settings,
+  type SettingsError,
+  type TextValidation,
+  validateSettings,
+  validateText,
+} from "../domain/validation";
 
 type ItemRecord = {
   id: string;
@@ -74,6 +81,25 @@ export function readSettings(sql: SqlStorage): Settings {
   };
 }
 
+export type SettingsResult = { ok: true; value: Settings } | { ok: false; errors: SettingsError[] };
+
+/** 設定を確かめてから保存する。置いてある項目には触らない（AC-12-5）。 */
+export function writeSettings(sql: SqlStorage, input: unknown): SettingsResult {
+  const checked = validateSettings(input);
+  if (!checked.ok) return checked;
+  const { textLimitBytes, imageLimitBytes, defaultLifetime } = checked.value;
+  sql.exec(
+    `INSERT INTO settings (id, text_limit_bytes, image_limit_bytes, default_lifetime)
+     VALUES (1, ?, ?, ?)
+     ON CONFLICT (id) DO UPDATE SET text_limit_bytes = excluded.text_limit_bytes,
+       image_limit_bytes = excluded.image_limit_bytes, default_lifetime = excluded.default_lifetime`,
+    textLimitBytes,
+    imageLimitBytes,
+    defaultLifetime,
+  );
+  return checked;
+}
+
 export function findItem(sql: SqlStorage, id: string): ItemRow | null {
   const record = sql.exec<ItemRecord>("SELECT * FROM items WHERE id = ?", id).toArray()[0];
   return record ? toRow(record) : null;
@@ -85,7 +111,10 @@ export type NewText = { id: string; slot: number; body: string; lifetime?: Lifet
  * 書き込みの結果。入力の間違いは起こりうる結果なので、例外ではなく値で返す
  * （Worker が Problem Details に変える）。
  */
-export type WriteResult = { ok: true; item: ItemView } | { ok: false; error: WriteError };
+export type WriteResult =
+  | { ok: true; item: ItemView }
+  | { ok: false; error: WriteError }
+  | { ok: false; error: "too-large"; limitBytes: number };
 export type WriteError =
   | "invalid-id"
   | "invalid-slot"
@@ -96,6 +125,12 @@ export type WriteError =
 
 /** 消してから元に戻せる時間（AC-5-4、design.md 2 章）。 */
 export const RESTORE_WINDOW_MS = 10_000;
+
+function rejectText(checked: Exclude<TextValidation, { ok: true }>): WriteResult {
+  return checked.reason === "too-large"
+    ? { ok: false, error: "too-large", limitBytes: checked.limitBytes }
+    : { ok: false, error: "blank" };
+}
 
 function isSlot(slot: number): boolean {
   return Number.isInteger(slot) && slot >= 0 && slot <= 6;
@@ -109,7 +144,11 @@ export function insertText(sql: SqlStorage, input: NewText, now: number): WriteR
   const existing = findItem(sql, input.id);
   if (existing) return { ok: true, item: toView(existing) };
 
-  const lifetime = resolveLifetime(input.lifetime, readSettings(sql).defaultLifetime);
+  const settings = readSettings(sql);
+  const checked = validateText(input.body, settings.textLimitBytes);
+  if (!checked.ok) return rejectText(checked);
+
+  const lifetime = resolveLifetime(input.lifetime, settings.defaultLifetime);
   const row: ItemRow = {
     id: input.id,
     slot: input.slot,
@@ -163,7 +202,8 @@ export function updateText(sql: SqlStorage, input: TextUpdate, now: number): Wri
   const row = findAlive(sql, input.id, now);
   if (!row) return { ok: false, error: "not-found" };
   if (row.kind !== "text") return { ok: false, error: "not-text" };
-  if (isBlank(input.body)) return { ok: false, error: "blank" };
+  const checked = validateText(input.body, readSettings(sql).textLimitBytes);
+  if (!checked.ok) return rejectText(checked);
 
   const updated: ItemRow = {
     ...row,

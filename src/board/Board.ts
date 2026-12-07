@@ -1,15 +1,19 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Changes } from "../domain/changes";
+import type { Settings } from "../domain/validation";
 import {
   type DeleteResult,
   deleteItem,
   insertText,
   type NewText,
   readChanges,
+  readSettings,
   restoreItem,
+  type SettingsResult,
   type TextUpdate,
   updateText,
   type WriteResult,
+  writeSettings,
 } from "./items";
 import { migrate } from "./schema";
 
@@ -43,6 +47,15 @@ export class Board extends DurableObject<Env> {
   restoreItem(id: string): WriteResult {
     const sql = this.ctx.storage.sql;
     return this.ctx.storage.transactionSync(() => restoreItem(sql, id, this.now()));
+  }
+
+  getSettings(): Settings {
+    return readSettings(this.ctx.storage.sql);
+  }
+
+  putSettings(input: unknown): SettingsResult {
+    const sql = this.ctx.storage.sql;
+    return this.ctx.storage.transactionSync(() => writeSettings(sql, input));
   }
 
   getChanges(since: number): Changes {
