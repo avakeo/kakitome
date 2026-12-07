@@ -8,6 +8,13 @@
     "run_worker_first": ["/api/*"]
   },
   "observability": { "enabled": true },
+  // パスキーを結び付けるドメインと、受け付けるオリジン（カンマ区切り）。公開するときに書き換える
+  "vars": {
+    "RP_ID": "localhost",
+    "ORIGINS": "http://localhost:5173"
+  },
+  // 最初のパスキーを登録するための設定トークン。.dev.vars と wrangler secret put で入れる
+  "secrets": { "required": ["SETUP_TOKEN"] },
   "durable_objects": {
     "bindings": [{ "name": "BOARD", "class_name": "Board" }]
   },

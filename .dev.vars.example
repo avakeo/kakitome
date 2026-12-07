@@ -1,0 +1,3 @@
+# .dev.vars に写して使う。.dev.vars はコミットしない
+# 最初のパスキーを登録するための設定トークン。openssl rand -base64 32 などで作る
+SETUP_TOKEN=
