@@ -119,6 +119,7 @@
 | POST /api/auth/login/options、/login/verify | パスキーでログインし、Cookie を渡す | なし |
 | POST /api/auth/recovery | 回復コードでログインする。reauth_at も今の時刻にする（AC-8-11） | なし |
 | POST /api/auth/reauth/options、/reauth/verify | パスキーで確かめ直し、reauth_at を今の時刻にする | ログイン |
+| GET /api/session | 今のセッション（端末名、期限、確かめ直した時刻）を返す。画面がログインしているかを知るのに使う（AC-8-1） | ログイン |
 | POST /api/auth/logout | セッションを無効にし、WebSocket を切り、`Clear-Site-Data: "cache"` を返す（AC-8-14） | ログイン |
 | GET /api/passkeys、POST /api/passkeys/options、POST /api/passkeys、DELETE /api/passkeys/:id | パスキーの一覧、追加、削除（AC-8-8、8-9） | 追加と削除は確かめ直してから 5 分以内 |
 | POST /api/recovery-codes | 回復コードを作り直す（AC-8-13） | 確かめ直してから 5 分以内 |

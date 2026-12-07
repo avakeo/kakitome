@@ -1,0 +1,108 @@
+import { ulid } from "../domain/ulid";
+
+export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const LAST_USED_INTERVAL_MS = 60 * 1000;
+const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+export type SessionView = {
+  id: string;
+  label: string;
+  createdAt: number;
+  lastUsedAt: number;
+  expiresAt: number;
+  reauthAt: number | null;
+};
+
+type SessionRecord = {
+  id: string;
+  label: string;
+  created_at: number;
+  last_used_at: number;
+  expires_at: number;
+  reauth_at: number | null;
+  revoked_at: number | null;
+};
+
+function toView(record: SessionRecord): SessionView {
+  return {
+    id: record.id,
+    label: record.label,
+    createdAt: record.created_at,
+    lastUsedAt: record.last_used_at,
+    expiresAt: record.expires_at,
+    reauthAt: record.reauth_at,
+  };
+}
+
+/** 32 バイトの乱数を base64url（43 文字）にしたトークンを作る。 */
+export function newToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...bytes))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/, "");
+}
+
+export function isTokenShape(token: string): boolean {
+  return TOKEN_PATTERN.test(token);
+}
+
+export async function hashToken(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** セッションを作る。期限はログインから 30 日で、あとから延ばさない（AC-8-4）。 */
+export function insertSession(
+  sql: SqlStorage,
+  input: { tokenHash: string; label: string; reauthAt?: number | null },
+  now: number,
+): SessionView {
+  const record: SessionRecord = {
+    id: ulid(now),
+    label: input.label,
+    created_at: now,
+    last_used_at: now,
+    expires_at: now + SESSION_TTL_MS,
+    reauth_at: input.reauthAt ?? null,
+    revoked_at: null,
+  };
+  sql.exec(
+    `INSERT INTO sessions (id, token_hash, label, created_at, last_used_at, expires_at, reauth_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    record.id,
+    input.tokenHash,
+    record.label,
+    record.created_at,
+    record.last_used_at,
+    record.expires_at,
+    record.reauth_at,
+  );
+  return toView(record);
+}
+
+/** 有効なセッションを探す。最後に使った時刻は 1 分に 1 回だけ更新する。 */
+export function findActiveSession(
+  sql: SqlStorage,
+  tokenHash: string,
+  now: number,
+): SessionView | null {
+  const record = sql
+    .exec<SessionRecord>("SELECT * FROM sessions WHERE token_hash = ?", tokenHash)
+    .toArray()[0];
+  if (!record || record.revoked_at !== null || now >= record.expires_at) return null;
+  if (now - record.last_used_at >= LAST_USED_INTERVAL_MS) {
+    sql.exec("UPDATE sessions SET last_used_at = ? WHERE id = ?", now, record.id);
+    record.last_used_at = now;
+  }
+  return toView(record);
+}
+
+export function revokeSession(sql: SqlStorage, id: string, now: number): boolean {
+  const cursor = sql.exec(
+    "UPDATE sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL",
+    now,
+    id,
+  );
+  return cursor.rowsWritten > 0;
+}
