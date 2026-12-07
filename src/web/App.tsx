@@ -4,10 +4,12 @@ import { SNIFF_BYTES, sniffImageType } from "../domain/image-type";
 import type { Lifetime } from "../domain/lifetime";
 import { ulid } from "../domain/ulid";
 import { DEFAULT_SETTINGS } from "../domain/validation";
+import { type Account, browserAccount } from "./account";
 import { type Api, browserApi, browserSyncDeps, type NewImage } from "./api";
 import { browserImageDeps } from "./canvas";
 import { type AddResult, Composer } from "./components/Composer";
 import { Dots } from "./components/Dots";
+import { Settings } from "./components/Settings";
 import { SlotView } from "./components/SlotView";
 import { type ImageDeps, prepareImage } from "./image-prep";
 import { messageFor } from "./messages";
@@ -28,6 +30,7 @@ export type AppProps = {
   imageDeps?: ImageDeps;
   /** null なら、このブラウザは画像のコピーに対応していない（AC-4-3）。 */
   imageClipboard?: ImageClipboard | null;
+  account?: Account;
   /** ログインが切れたとき（Gate がログイン画面に戻す）。 */
   onUnauthorized?: () => void;
 };
@@ -57,7 +60,9 @@ export function App({
   imageDeps = browserImageDeps,
   imageClipboard: givenImageClipboard,
   onUnauthorized,
+  account = browserAccount,
 }: AppProps) {
+  const [view, setView] = useState<"board" | "settings">("board");
   const [imageClipboard] = useState(() =>
     givenImageClipboard === undefined ? browserImageClipboard() : givenImageClipboard,
   );
@@ -246,6 +251,16 @@ export function App({
 
   const shownPending = pending.filter((p) => p.image.slot === slot);
 
+  if (view === "settings") {
+    return (
+      <Settings
+        account={account}
+        onClose={() => setView("board")}
+        onLoggedOut={() => onUnauthorized?.()}
+      />
+    );
+  }
+
   return (
     <main
       onDragOver={(event) => event.preventDefault()}
@@ -255,7 +270,12 @@ export function App({
         if (online && files.length > 0) void addImages(files);
       }}
     >
-      <h1>kakitome</h1>
+      <div class="app-head">
+        <h1>kakitome</h1>
+        <button type="button" onClick={() => setView("settings")}>
+          設定
+        </button>
+      </div>
       {state.connected ? null : (
         <p class="offline" role="status">
           つながっていません

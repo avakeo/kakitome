@@ -4,6 +4,7 @@ import type { ItemView } from "../domain/changes";
 import { pngWithMetadata } from "../domain/test/images";
 import { App } from "./App";
 import type { Api } from "./api";
+import { fakeAccount } from "./test/fake-account";
 import { fakeApi } from "./test/fake-api";
 import { fakeImageDeps } from "./test/fake-image-deps";
 import { fakeSync } from "./test/fake-sync";
@@ -399,5 +400,22 @@ describe("App で画像をコピー・保存する（T-70）", () => {
     const order = (fn: unknown) =>
       (fn as { mock: { invocationCallOrder: number[] } }).mock.invocationCallOrder[0] ?? 0;
     expect(order(api.getImage)).toBeLessThan(order(api.consumeItem));
+  });
+});
+
+describe("App から設定の画面を開く（T-73）", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    setVisibility("visible");
+  });
+
+  it("設定ボタンで設定の画面を開き、閉じるとメモに戻る", async () => {
+    const { sync } = fakeSync({ seq: 1 });
+    render(<App sync={sync} api={fakeApi()} account={fakeAccount()} />);
+    fireEvent.click(screen.getByRole("button", { name: "設定" }));
+    expect(await screen.findByRole("heading", { name: "設定" })).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "書き留める" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+    expect(await screen.findByRole("textbox", { name: "書き留める" })).toBeTruthy();
   });
 });

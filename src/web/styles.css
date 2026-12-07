@@ -240,3 +240,52 @@ button.link {
   padding: 0;
   list-style: none;
 }
+
+.app-head,
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+
+.settings-form label {
+  display: flex;
+  flex-direction: column;
+}
+
+.rows {
+  padding: 0;
+  list-style: none;
+}
+
+.rows li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid #ddd;
+}
+
+.rows .meta {
+  font-size: 0.85em;
+  color: #666;
+}
+
+.current {
+  margin-left: 0.5rem;
+  font-size: 0.85em;
+}

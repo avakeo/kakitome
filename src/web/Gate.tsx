@@ -54,7 +54,11 @@ export function Gate({ auth = browserAuth, app = {} }: Props) {
       );
     case "codes":
       // 回復コードは、この画面を閉じたら state から消え、二度と出さない（AC-8-10）
-      return <RecoveryCodes codes={screen.codes} onDone={() => setScreen({ name: "app" })} />;
+      return (
+        <main>
+          <RecoveryCodes codes={screen.codes} onDone={() => setScreen({ name: "app" })} />
+        </main>
+      );
     case "app":
       return <App {...app} onUnauthorized={() => setScreen({ name: "login" })} />;
   }
