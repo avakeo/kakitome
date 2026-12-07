@@ -154,7 +154,8 @@ export class Board extends DurableObject<Env> {
 
   /**
    * セッションを作り、Cookie に入れる生のトークンを返す。サーバーには SHA-256 だけを置く。
-   * ログインの処理（T-32 以降）から使う。
+   * ログインの処理は issueSession を使う。これは確かめ直していないセッションを作るテストで使う。
+   * RPC は Worker からしか呼べないので、外から直接セッションを作られることはない。
    */
   async createSession(label: string): Promise<{ token: string; session: SessionView }> {
     const token = newToken();
