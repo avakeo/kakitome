@@ -1,0 +1,179 @@
+import { useState } from "preact/hooks";
+import type { ItemView } from "../../domain/changes";
+import { remainingLabel } from "../../domain/lifetime";
+import { imageUrl } from "../api";
+import type { AddResult } from "./Composer";
+
+/** これより多い行は折りたたむ（AC-2-7）。 */
+export const COLLAPSE_LINES = 5;
+
+/** 項目のボタンが呼ぶ処理。 */
+export type ItemActions = {
+  onCopy?: (item: ItemView) => void;
+  onEdit?: (item: ItemView, body: string) => Promise<AddResult>;
+  onDelete?: (item: ItemView) => void;
+  /** 保存のリンクを押したとき（画像のコピーに対応していないブラウザ）。 */
+  onSave?: (item: ItemView) => void;
+};
+
+export type MarkdownLoader = () => Promise<Pick<typeof import("../markdown"), "renderMarkdown">>;
+
+const defaultLoadMarkdown: MarkdownLoader = () => import("../markdown");
+
+const EXTENSIONS: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/gif": "gif",
+  "image/webp": "webp",
+};
+
+type Props = ItemActions & {
+  item: ItemView;
+  now: number;
+  /** つながっていないときは、書き込むボタンを押せなくする。 */
+  disabled?: boolean;
+  /** Markdown の部品を読み込む。テストでは差し替える（AC-10-4）。 */
+  loadMarkdown?: MarkdownLoader;
+  /** ブラウザが画像のコピーに対応しているか。対応していなければ保存のリンクを出す（AC-4-3）。 */
+  canCopyImage?: boolean;
+};
+
+/** 1 つの項目。テキストは 5 行を超えたら折りたたみ、残り時間を出す（AC-2-7、AC-2-8、AC-6-5）。 */
+export function ItemCard({
+  item,
+  now,
+  disabled = false,
+  canCopyImage = true,
+  onCopy,
+  onEdit,
+  onDelete,
+  onSave,
+  loadMarkdown = defaultLoadMarkdown,
+}: Props) {
+  const [markdown, setMarkdown] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const text = item.body ?? "";
+  const lines = text.split("\n");
+  const collapsible = item.kind === "text" && lines.length > COLLAPSE_LINES;
+  const shown = collapsible && !open ? lines.slice(0, COLLAPSE_LINES).join("\n") : text;
+
+  const startEdit = () => {
+    setDraft(text);
+    setError(null);
+  };
+  const cancelEdit = () => {
+    setDraft(null);
+    setError(null);
+  };
+  /** 書き換えを保存する。断られたら理由を出し、書き換え中のままにする（AC-5-1、AC-5-2）。 */
+  const save = async () => {
+    if (draft === null || onEdit === undefined) return;
+    setSaving(true);
+    const result = await onEdit(item, draft);
+    setSaving(false);
+    if (result.ok) cancelEdit();
+    else setError(result.message);
+  };
+
+  /** 元の文字と Markdown 表示を切り替える。最初に押したときに部品を読み込む（AC-11-2、AC-10-4）。 */
+  const toggleMarkdown = async () => {
+    if (markdown !== null) {
+      setMarkdown(null);
+      return;
+    }
+    const { renderMarkdown } = await loadMarkdown();
+    setMarkdown(renderMarkdown(text));
+  };
+
+  if (draft !== null) {
+    return (
+      <li class="item">
+        <textarea
+          aria-label="書き換える"
+          value={draft}
+          onInput={(event) => setDraft(event.currentTarget.value)}
+        />
+        {error ? (
+          <p class="error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <div class="item-footer">
+          <button type="button" onClick={save} disabled={disabled || saving || draft.trim() === ""}>
+            保存
+          </button>
+          <button type="button" onClick={cancelEdit}>
+            やめる
+          </button>
+        </div>
+      </li>
+    );
+  }
+
+  return (
+    <li class="item">
+      {item.kind === "text" && markdown !== null ? (
+        <div
+          class="item-markdown"
+          data-testid="item-markdown"
+          // DOMPurify を通した HTML。dangerouslySetInnerHTML を使うのはここだけ（design.md 9 章）
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: renderMarkdown で無害にしてある
+          dangerouslySetInnerHTML={{ __html: markdown }}
+        />
+      ) : item.kind === "text" ? (
+        <div
+          class={collapsible && !open ? "item-body collapsed" : "item-body"}
+          data-testid="item-body"
+        >
+          {shown}
+        </div>
+      ) : (
+        <img class="item-image" src={imageUrl(item.id, "thumb")} alt="画像" loading="lazy" />
+      )}
+      <div class="item-footer">
+        <span class="remaining">{remainingLabel(item, now)}</span>
+        {item.kind === "text" ? (
+          <button type="button" class="link" onClick={() => void toggleMarkdown()}>
+            {markdown === null ? "Markdown で表示" : "元の文字で表示"}
+          </button>
+        ) : null}
+        {collapsible && markdown === null ? (
+          <button type="button" class="link" onClick={() => setOpen(!open)}>
+            {open ? "閉じる" : "全文を見る"}
+          </button>
+        ) : null}
+        {item.kind === "image" && !canCopyImage ? (
+          <a
+            class="button"
+            href={imageUrl(item.id, "original")}
+            download={`kakitome-${item.id}.${EXTENSIONS[item.imageMime ?? ""] ?? "img"}`}
+            onClick={(event) => {
+              if (!onSave) return;
+              event.preventDefault();
+              onSave(item);
+            }}
+          >
+            保存
+          </a>
+        ) : (
+          <button type="button" onClick={() => onCopy?.(item)}>
+            コピー
+          </button>
+        )}
+        {item.kind === "text" && onEdit ? (
+          <button type="button" onClick={startEdit} disabled={disabled}>
+            編集
+          </button>
+        ) : null}
+        {onDelete ? (
+          <button type="button" onClick={() => onDelete(item)} disabled={disabled}>
+            削除
+          </button>
+        ) : null}
+      </div>
+    </li>
+  );
+}
