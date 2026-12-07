@@ -18,5 +18,7 @@
   "durable_objects": {
     "bindings": [{ "name": "BOARD", "class_name": "Board" }]
   },
+  // 画像の元の版と縮小版。公開しない（Worker を通してだけ取得する）
+  "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "kakitome-images" }],
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Board"] }]
 }

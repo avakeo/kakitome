@@ -6,6 +6,14 @@
 
 export type ImageMime = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
 
+/** 受け付ける画像の形式（AC-3-4）。SVG は中にスクリプトを書けるので入れない。 */
+export const IMAGE_MIMES: readonly ImageMime[] = [
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+];
+
 /** 見分けるのに要る先頭のバイト数。サーバーは受け取りの最初にこれだけ読めば足りる。 */
 export const SNIFF_BYTES = 12;
 

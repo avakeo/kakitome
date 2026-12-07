@@ -3,6 +3,7 @@
  * 判断（寿命、変更の一覧）は src/domain の関数に任せ、ここは行の出し入れに絞る。
  */
 import { buildChanges, type Changes, type ItemRow, type ItemView } from "../domain/changes";
+import { IMAGE_MIMES, type ImageMime } from "../domain/image-type";
 import { expiresAt, isExpired, type Lifetime, resolveLifetime } from "../domain/lifetime";
 import { isUlid } from "../domain/ulid";
 import {
@@ -121,7 +122,8 @@ export type WriteError =
   | "blank"
   | "not-found"
   | "not-text"
-  | "restore-expired";
+  | "restore-expired"
+  | "unsupported-image";
 
 /** 消してから元に戻せる時間（AC-5-4、design.md 2 章）。 */
 export const RESTORE_WINDOW_MS = 10_000;
@@ -134,6 +136,27 @@ function rejectText(checked: Exclude<TextValidation, { ok: true }>): WriteResult
 
 function isSlot(slot: number): boolean {
   return Number.isInteger(slot) && slot >= 0 && slot <= 6;
+}
+
+function insertRow(sql: SqlStorage, row: ItemRow): void {
+  sql.exec(
+    `INSERT INTO items (id, slot, kind, body, image_mime, image_bytes, encryption, lifetime,
+       expires_at, created_at, updated_at, deleted_at, seq)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    row.id,
+    row.slot,
+    row.kind,
+    row.body,
+    row.imageMime,
+    row.imageBytes,
+    row.encryption,
+    row.lifetime,
+    row.expiresAt,
+    row.createdAt,
+    row.updatedAt,
+    row.deletedAt,
+    row.seq,
+  );
 }
 
 /** テキストの項目を追加する。同じ id がすでにあれば、追加せずにそれを返す（送り直しに備える）。 */
@@ -164,24 +187,53 @@ export function insertText(sql: SqlStorage, input: NewText, now: number): WriteR
     deletedAt: null,
     seq: nextSeq(sql),
   };
-  sql.exec(
-    `INSERT INTO items (id, slot, kind, body, image_mime, image_bytes, encryption, lifetime,
-       expires_at, created_at, updated_at, deleted_at, seq)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    row.id,
-    row.slot,
-    row.kind,
-    row.body,
-    row.imageMime,
-    row.imageBytes,
-    row.encryption,
-    row.lifetime,
-    row.expiresAt,
-    row.createdAt,
-    row.updatedAt,
-    row.deletedAt,
-    row.seq,
-  );
+  insertRow(sql, row);
+  return { ok: true, item: toView(row) };
+}
+
+export type NewImage = {
+  id: string;
+  slot: number;
+  mime: string;
+  bytes: number;
+  lifetime?: Lifetime | undefined;
+};
+
+/**
+ * 画像の項目を追加する。画像そのものは Worker が R2 に置き、ここには形式と大きさだけを置く。
+ * 大きさは設定の画像の上限で確かめる（AC-12-3）。同じ id がすでにあれば、それを返す。
+ */
+export function insertImage(sql: SqlStorage, input: NewImage, now: number): WriteResult {
+  if (!isUlid(input.id)) return { ok: false, error: "invalid-id" };
+  if (!isSlot(input.slot)) return { ok: false, error: "invalid-slot" };
+  if (!IMAGE_MIMES.includes(input.mime as ImageMime)) {
+    return { ok: false, error: "unsupported-image" };
+  }
+
+  const existing = findItem(sql, input.id);
+  if (existing) return { ok: true, item: toView(existing) };
+
+  const settings = readSettings(sql);
+  if (input.bytes > settings.imageLimitBytes) {
+    return { ok: false, error: "too-large", limitBytes: settings.imageLimitBytes };
+  }
+  const lifetime = resolveLifetime(input.lifetime, settings.defaultLifetime);
+  const row: ItemRow = {
+    id: input.id,
+    slot: input.slot,
+    kind: "image",
+    body: null,
+    imageMime: input.mime,
+    imageBytes: input.bytes,
+    encryption: "none",
+    lifetime,
+    expiresAt: expiresAt(lifetime, now),
+    createdAt: now,
+    updatedAt: now,
+    deletedAt: null,
+    seq: nextSeq(sql),
+  };
+  insertRow(sql, row);
   return { ok: true, item: toView(row) };
 }
 

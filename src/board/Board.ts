@@ -8,7 +8,9 @@ import {
   consumeItem,
   type DeleteResult,
   deleteItem,
+  insertImage,
   insertText,
+  type NewImage,
   type NewText,
   readChanges,
   readSettings,
@@ -109,6 +111,10 @@ export class Board extends DurableObject<Env> {
 
   addText(input: NewText): WriteResult {
     return this.write((sql, now) => insertText(sql, input, now));
+  }
+
+  addImage(input: NewImage): WriteResult {
+    return this.write((sql, now) => insertImage(sql, input, now));
   }
 
   updateText(input: TextUpdate): WriteResult {
