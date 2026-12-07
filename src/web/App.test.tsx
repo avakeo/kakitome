@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ItemView } from "../domain/changes";
 import { App } from "./App";
 import { fakeApi } from "./test/fake-api";
 import { fakeSync } from "./test/fake-sync";
@@ -185,5 +186,58 @@ describe("App でコピーする（T-64）", () => {
     fireEvent.click(await screen.findByRole("button", { name: "コピー" }));
     expect(await screen.findByText("コピーできませんでした")).toBeTruthy();
     expect(api.consumeItem).not.toHaveBeenCalled();
+  });
+});
+
+describe("App で書き換え・削除・元に戻す（T-65）", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    setVisibility("visible");
+  });
+
+  /** つながった状態で App を出す。 */
+  async function online(items: ItemView[]) {
+    const { sync, sockets } = fakeSync({ seq: 1, items });
+    const api = fakeApi();
+    render(<App sync={sync} api={api} />);
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    sockets[0]?.open();
+    return { api };
+  }
+
+  it("AC-5-1 保存すると、内容が新しい文字に変わる", async () => {
+    const { api } = await online([textItem({ id: "e1", body: "前" })]);
+    fireEvent.click(await screen.findByRole("button", { name: "編集" }));
+    fireEvent.input(screen.getByRole("textbox", { name: "書き換える" }), {
+      target: { value: "後" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    expect(await screen.findByText("後")).toBeTruthy();
+    expect(api.updateText).toHaveBeenCalledWith("e1", "後");
+  });
+
+  it("AC-5-4 削除ボタンで確認なしで消え、「元に戻す」を押すと元に戻る", async () => {
+    const { api } = await online([textItem({ id: "d1", body: "消す" })]);
+    fireEvent.click(await screen.findByRole("button", { name: "削除" }));
+
+    await waitFor(() => expect(screen.queryByText("消す")).toBeNull());
+    expect(api.deleteItem).toHaveBeenCalledWith("d1");
+    fireEvent.click(screen.getByRole("button", { name: "元に戻す" }));
+    expect(await screen.findByText("戻った")).toBeTruthy();
+    expect(api.restoreItem).toHaveBeenCalledWith("d1");
+    expect(screen.queryByRole("button", { name: "元に戻す" })).toBeNull();
+  });
+
+  it("AC-5-4 「元に戻す」は数秒で消える", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await online([textItem({ body: "消す" })]);
+      fireEvent.click(await screen.findByRole("button", { name: "削除" }));
+      expect(await screen.findByRole("button", { name: "元に戻す" })).toBeTruthy();
+      await vi.advanceTimersByTimeAsync(8000);
+      await waitFor(() => expect(screen.queryByRole("button", { name: "元に戻す" })).toBeNull());
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

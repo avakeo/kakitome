@@ -137,3 +137,23 @@ button.link {
   background: CanvasText;
   color: Canvas;
 }
+
+.item textarea {
+  width: 100%;
+  min-height: 5em;
+  font: inherit;
+}
+
+.undo {
+  position: fixed;
+  bottom: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.5rem 1rem;
+  border-radius: 0.5rem;
+  background: #333;
+  color: #fff;
+}

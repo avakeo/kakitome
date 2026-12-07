@@ -19,18 +19,28 @@ type Props = { sync?: Sync; api?: Api; clipboard?: Clipboard };
 /** 「コピーしました」などを出しておく時間。 */
 const NOTICE_MS = 2000;
 
+/** 「元に戻す」を出しておく時間（AC-5-4）。サーバーが戻せるのは消してから 10 秒まで。 */
+const UNDO_MS = 6000;
+
 export function App({ sync: givenSync, api = browserApi, clipboard }: Props) {
   const [sync] = useState(() => givenSync ?? new Sync(browserSyncDeps));
   const state = useSync(sync);
   const [slot, setSlot] = useState(() => loadSlot(localStorage));
   const now = useNow();
   const [notice, setNotice] = useState<string | null>(null);
+  const [undo, setUndo] = useState<ItemView | null>(null);
 
   useEffect(() => {
     if (notice === null) return;
     const timer = window.setTimeout(() => setNotice(null), NOTICE_MS);
     return () => window.clearTimeout(timer);
   }, [notice]);
+
+  useEffect(() => {
+    if (undo === null) return;
+    const timer = window.setTimeout(() => setUndo(null), UNDO_MS);
+    return () => window.clearTimeout(timer);
+  }, [undo]);
 
   const select = (next: number) => {
     setSlot(next);
@@ -58,6 +68,36 @@ export function App({ sync: givenSync, api = browserApi, clipboard }: Props) {
     if (result.ok && result.value.consumed) sync.removeItem(item.id);
   };
 
+  /** テキストを書き換える（AC-5-1、AC-5-2）。 */
+  const edit = async (item: ItemView, body: string): Promise<AddResult> => {
+    const result = await api.updateText(item.id, body);
+    if (!result.ok) return { ok: false, message: messageFor(result.problem) };
+    sync.putItem(result.value);
+    return { ok: true };
+  };
+
+  /** 確認なしで消し、しばらく「元に戻す」を出す（AC-5-4）。 */
+  const remove = async (item: ItemView) => {
+    const result = await api.deleteItem(item.id);
+    if (!result.ok && result.problem.status !== 404) {
+      setNotice(messageFor(result.problem));
+      return;
+    }
+    sync.removeItem(item.id);
+    if (result.ok) setUndo(item);
+  };
+
+  const restore = async () => {
+    if (undo === null) return;
+    setUndo(null);
+    const result = await api.restoreItem(undo.id);
+    if (!result.ok) {
+      setNotice(messageFor(result.problem));
+      return;
+    }
+    sync.putItem(result.value);
+  };
+
   return (
     <main>
       <h1>kakitome</h1>
@@ -68,7 +108,23 @@ export function App({ sync: givenSync, api = browserApi, clipboard }: Props) {
       )}
       <Dots current={slot} onSelect={select} />
       <Composer onAdd={addText} disabled={!state.connected} />
-      <SlotView slot={slot} items={state.items} now={now} onCopy={copy} />
+      <SlotView
+        slot={slot}
+        items={state.items}
+        now={now}
+        disabled={!state.connected}
+        onCopy={copy}
+        onEdit={edit}
+        onDelete={remove}
+      />
+      {undo ? (
+        <p class="undo" role="status">
+          消しました
+          <button type="button" onClick={restore} disabled={!state.connected}>
+            元に戻す
+          </button>
+        </p>
+      ) : null}
       {notice ? (
         <p class="notice" role="status">
           {notice}

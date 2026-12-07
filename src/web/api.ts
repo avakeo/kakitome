@@ -13,8 +13,13 @@ export interface Api {
     body: string;
     lifetime?: Lifetime | undefined;
   }): Promise<ApiResult<ItemView>>;
+  updateText(id: string, body: string): Promise<ApiResult<ItemView>>;
+  deleteItem(id: string): Promise<ApiResult<undefined>>;
+  restoreItem(id: string): Promise<ApiResult<ItemView>>;
   consumeItem(id: string): Promise<ApiResult<{ consumed: boolean }>>;
 }
+
+const itemPath = (id: string) => `/api/items/${encodeURIComponent(id)}`;
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<ApiResult<T>> {
   let res: Response;
@@ -35,8 +40,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 export const browserApi: Api = {
   addText: (input) => request<ItemView>("POST", "/api/items", input),
-  consumeItem: (id) =>
-    request<{ consumed: boolean }>("POST", `/api/items/${encodeURIComponent(id)}/consume`, {}),
+  updateText: (id, body) => request<ItemView>("PATCH", itemPath(id), { body }),
+  deleteItem: (id) => request<undefined>("DELETE", itemPath(id)),
+  restoreItem: (id) => request<ItemView>("POST", `${itemPath(id)}/restore`, {}),
+  consumeItem: (id) => request<{ consumed: boolean }>("POST", `${itemPath(id)}/consume`, {}),
 };
 
 /** 変更の一覧を取る。ログインが切れていたら Unauthorized を投げる。 */

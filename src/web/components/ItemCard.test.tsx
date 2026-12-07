@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/preact";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/preact";
+import { describe, expect, it, vi } from "vitest";
 import { NOW, textItem } from "../test/items";
+import type { AddResult } from "./Composer";
 import { ItemCard } from "./ItemCard";
 
 const MINUTE = 60 * 1000;
@@ -47,5 +48,69 @@ describe("項目の表示（T-63）", () => {
       expect(screen.getByText(label)).toBeTruthy();
       unmount();
     }
+  });
+});
+
+describe("書き換えと削除（T-65）", () => {
+  const ok = () => vi.fn(async (): Promise<AddResult> => ({ ok: true }));
+
+  it("AC-5-1 編集ボタンで、その場で書き換えられ、保存すると新しい文字で送る", async () => {
+    const onEdit = ok();
+    render(<ItemCard item={textItem({ body: "前" })} now={NOW} onEdit={onEdit} />);
+    fireEvent.click(screen.getByRole("button", { name: "編集" }));
+    const input = screen.getByRole("textbox", { name: "書き換える" }) as HTMLTextAreaElement;
+    expect(input.value).toBe("前");
+
+    fireEvent.input(input, { target: { value: "後" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ body: "前" }), "後"),
+    );
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "書き換える" })).toBeNull());
+  });
+
+  it("AC-5-2 空にしたら保存できない。サーバーが断ったら理由を出し、書き換え中のままにする", async () => {
+    const onEdit = vi.fn(
+      async (): Promise<AddResult> => ({
+        ok: false,
+        message: "テキストが上限（1 KB）を超えています",
+      }),
+    );
+    render(<ItemCard item={textItem({ body: "前" })} now={NOW} onEdit={onEdit} />);
+    fireEvent.click(screen.getByRole("button", { name: "編集" }));
+    const input = screen.getByRole("textbox", { name: "書き換える" });
+    const save = screen.getByRole("button", { name: "保存" }) as HTMLButtonElement;
+
+    fireEvent.input(input, { target: { value: "  \n " } });
+    expect(save.disabled).toBe(true);
+
+    fireEvent.input(input, { target: { value: "長い" } });
+    fireEvent.click(save);
+    expect(await screen.findByText("テキストが上限（1 KB）を超えています")).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "書き換える" })).toBeTruthy();
+  });
+
+  it("書き換えをやめると、元の文字に戻る", () => {
+    render(<ItemCard item={textItem({ body: "前" })} now={NOW} onEdit={ok()} />);
+    fireEvent.click(screen.getByRole("button", { name: "編集" }));
+    fireEvent.input(screen.getByRole("textbox", { name: "書き換える" }), {
+      target: { value: "x" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "やめる" }));
+    expect(screen.getByTestId("item-body").textContent).toBe("前");
+  });
+
+  it("AC-5-3 画像の項目には、編集ボタンを出さない", () => {
+    const image = textItem({ kind: "image", body: null, imageMime: "image/png", imageBytes: 10 });
+    render(<ItemCard item={image} now={NOW} onEdit={ok()} />);
+    expect(screen.queryByRole("button", { name: "編集" })).toBeNull();
+  });
+
+  it("AC-5-4 削除ボタンは、確認なしで消す", () => {
+    const onDelete = vi.fn();
+    const item = textItem();
+    render(<ItemCard item={item} now={NOW} onDelete={onDelete} />);
+    fireEvent.click(screen.getByRole("button", { name: "削除" }));
+    expect(onDelete).toHaveBeenCalledWith(item);
   });
 });

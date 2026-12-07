@@ -19,6 +19,15 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
       });
       return { ok: true as const, value: item };
     }),
+    updateText: vi.fn(async (id: string, body: string) => {
+      seq += 1;
+      return { ok: true as const, value: textItem({ id, body, seq }) };
+    }),
+    deleteItem: vi.fn(async () => ({ ok: true as const, value: undefined })),
+    restoreItem: vi.fn(async (id: string) => {
+      seq += 1;
+      return { ok: true as const, value: textItem({ id, body: "戻った", seq }) };
+    }),
     consumeItem: vi.fn(async () => ({ ok: true as const, value: { consumed: true } })),
     ...overrides,
   };
