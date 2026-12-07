@@ -152,3 +152,5 @@
 ## 気づいたこと
 
 作業の範囲の外で見つけたことを、ここに書く。
+
+- 2026-12-07（T-31）：`npm audit` が、開発の道具（miniflare、wrangler、happy-dom）の中の `ws` に高の脆弱性（GHSA-37g9-w4hg-h9qr）を出す。本番の Worker には入らない。直った版は公開から 2 週間たっていないので、2 週間たってから @cloudflare/vite-plugin と @cloudflare/vitest-plugin を上げる
