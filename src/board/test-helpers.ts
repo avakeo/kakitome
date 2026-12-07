@@ -2,7 +2,8 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { createUlidFactory } from "../domain/ulid";
 
-export const T0 = Date.UTC(2026, 11, 7, 12, 0, 0);
+// アラームは実際の時計で動くので、テストの時刻は未来にする（過去の時刻のアラームはすぐ動く）
+export const T0 = Date.UTC(2030, 0, 7, 12, 0, 0);
 export const MINUTE = 60 * 1000;
 export const HOUR = 60 * MINUTE;
 export const newId = createUlidFactory();

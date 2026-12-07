@@ -16,6 +16,7 @@ import {
   writeSettings,
 } from "./items";
 import { migrate } from "./schema";
+import { nextWakeAt, sweep } from "./sweep";
 
 /** 項目、設定、認証の情報を持つ、ただ 1 つの Durable Object（design.md ADR-2）。 */
 export class Board extends DurableObject<Env> {
@@ -30,23 +31,19 @@ export class Board extends DurableObject<Env> {
   }
 
   addText(input: NewText): WriteResult {
-    const sql = this.ctx.storage.sql;
-    return this.ctx.storage.transactionSync(() => insertText(sql, input, this.now()));
+    return this.write((sql, now) => insertText(sql, input, now));
   }
 
   updateText(input: TextUpdate): WriteResult {
-    const sql = this.ctx.storage.sql;
-    return this.ctx.storage.transactionSync(() => updateText(sql, input, this.now()));
+    return this.write((sql, now) => updateText(sql, input, now));
   }
 
   deleteItem(id: string): DeleteResult {
-    const sql = this.ctx.storage.sql;
-    return this.ctx.storage.transactionSync(() => deleteItem(sql, id, this.now()));
+    return this.write((sql, now) => deleteItem(sql, id, now));
   }
 
   restoreItem(id: string): WriteResult {
-    const sql = this.ctx.storage.sql;
-    return this.ctx.storage.transactionSync(() => restoreItem(sql, id, this.now()));
+    return this.write((sql, now) => restoreItem(sql, id, now));
   }
 
   getSettings(): Settings {
@@ -56,6 +53,25 @@ export class Board extends DurableObject<Env> {
   putSettings(input: unknown): SettingsResult {
     const sql = this.ctx.storage.sql;
     return this.ctx.storage.transactionSync(() => writeSettings(sql, input));
+  }
+
+  /** 寿命が来た項目と墓石を片付け、次のアラームを入れ直す（T-24）。 */
+  override async alarm(): Promise<void> {
+    this.write((sql, now) => sweep(sql, now));
+  }
+
+  /** 項目を変える処理を 1 つのトランザクションで行い、次のアラームを入れ直す。 */
+  private write<T>(change: (sql: SqlStorage, now: number) => T): T {
+    const sql = this.ctx.storage.sql;
+    const result = this.ctx.storage.transactionSync(() => change(sql, this.now()));
+    this.scheduleSweep();
+    return result;
+  }
+
+  private scheduleSweep(): void {
+    const at = nextWakeAt(this.ctx.storage.sql);
+    if (at === null) void this.ctx.storage.deleteAlarm();
+    else void this.ctx.storage.setAlarm(at);
   }
 
   getChanges(since: number): Changes {
