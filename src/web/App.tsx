@@ -8,6 +8,7 @@ import { SlotView } from "./components/SlotView";
 import { messageFor } from "./messages";
 import { loadSlot, saveSlot } from "./slots";
 import { Sync } from "./sync";
+import { useNow } from "./use-now";
 import { useSync } from "./use-sync";
 
 type Props = { sync?: Sync; api?: Api };
@@ -16,6 +17,7 @@ export function App({ sync: givenSync, api = browserApi }: Props) {
   const [sync] = useState(() => givenSync ?? new Sync(browserSyncDeps));
   const state = useSync(sync);
   const [slot, setSlot] = useState(() => loadSlot(localStorage));
+  const now = useNow();
 
   const select = (next: number) => {
     setSlot(next);
@@ -39,7 +41,7 @@ export function App({ sync: givenSync, api = browserApi }: Props) {
       )}
       <Dots current={slot} onSelect={select} />
       <Composer onAdd={addText} disabled={!state.connected} />
-      <SlotView slot={slot} items={state.items} now={Date.now()} />
+      <SlotView slot={slot} items={state.items} now={now} />
     </main>
   );
 }
