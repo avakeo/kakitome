@@ -58,6 +58,11 @@ function readMetaNumber(sql: SqlStorage, key: string): number {
   return row ? Number(row.value) : 0;
 }
 
+/** 今の変更の番号。 */
+export function currentSeq(sql: SqlStorage): number {
+  return readMetaNumber(sql, "seq");
+}
+
 /** 変更の番号を 1 つ進めて返す。Board は 1 件ずつ処理するので、番号は重ならない。 */
 export function nextSeq(sql: SqlStorage): number {
   const next = readMetaNumber(sql, "seq") + 1;

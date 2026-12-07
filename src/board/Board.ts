@@ -7,6 +7,7 @@ import { imageKeys } from "./image-keys";
 import {
   type ConsumeResult,
   consumeItem,
+  currentSeq,
   type DeleteResult,
   deleteItem,
   findAliveImageMime,
@@ -60,6 +61,7 @@ import {
 } from "./sessions";
 import {
   attachmentOf,
+  CLOSE_SESSION_ENDED,
   CLOSE_TOO_MANY,
   MAX_SOCKETS_PER_SESSION,
   SESSION_HEADER,
@@ -198,7 +200,9 @@ export class Board extends DurableObject<Env> {
   /** 寿命が来た項目と墓石を片付け、次のアラームを入れ直す（T-24）。 */
   override async alarm(): Promise<void> {
     const sql = this.ctx.storage.sql;
+    const before = currentSeq(sql);
     const images = this.ctx.storage.transactionSync(() => sweep(sql, this.now()));
+    this.notifyIfChanged(before);
     // R2 から消し終えてから印を付ける。R2 で失敗したら例外のままにし、アラームの再試行に任せる
     for (let i = 0; i < images.length; i += R2_DELETE_BATCH) {
       const batch = images.slice(i, i + R2_DELETE_BATCH);
@@ -211,9 +215,45 @@ export class Board extends DurableObject<Env> {
   /** 項目を変える処理を 1 つのトランザクションで行い、次のアラームを入れ直す。 */
   private write<T>(change: (sql: SqlStorage, now: number) => T): T {
     const sql = this.ctx.storage.sql;
+    const before = currentSeq(sql);
     const result = this.ctx.storage.transactionSync(() => change(sql, this.now()));
     this.scheduleSweep();
+    this.notifyIfChanged(before);
     return result;
+  }
+
+  /** 番号が進んでいたら、つながっている端末に知らせる。 */
+  private notifyIfChanged(before: number): void {
+    const seq = currentSeq(this.ctx.storage.sql);
+    if (seq !== before) this.notify(seq);
+  }
+
+  /**
+   * つながっている端末に、変わったことと番号だけを送る。中身は送らない（ADR-5、AC-7-2）。
+   * 送るたびにセッションの期限を確かめ、過ぎた接続は切る。
+   */
+  private notify(seq: number): void {
+    const message = JSON.stringify({ type: "changed", seq });
+    const now = this.now();
+    for (const ws of this.ctx.getWebSockets()) {
+      const attachment = attachmentOf(ws);
+      if (!attachment || now >= attachment.expiresAt) {
+        ws.close(CLOSE_SESSION_ENDED, "session ended");
+        continue;
+      }
+      try {
+        ws.send(message);
+      } catch {
+        // 送れない接続は、閉じかけている。次の知らせのときに片付く
+      }
+    }
+  }
+
+  /** そのセッションの接続を切る（ログアウト、無効化。AC-8-14、AC-13-2）。null ならすべて切る。 */
+  private closeSockets(sessionId: string | null): void {
+    const sockets =
+      sessionId === null ? this.ctx.getWebSockets() : this.ctx.getWebSockets(sessionTag(sessionId));
+    for (const ws of sockets) ws.close(CLOSE_SESSION_ENDED, "session ended");
   }
 
   private scheduleSweep(): void {
@@ -245,10 +285,13 @@ export class Board extends DurableObject<Env> {
     );
   }
 
+  /** セッションを無効にし、その端末の WebSocket を切る（ログアウト。AC-8-14）。 */
   revokeSession(id: string): boolean {
-    return this.ctx.storage.transactionSync(() =>
+    const revoked = this.ctx.storage.transactionSync(() =>
       revokeSession(this.ctx.storage.sql, id, this.now()),
     );
+    this.closeSockets(id);
+    return revoked;
   }
 
   /** 設定トークンが正しく、まだ使っていなければ、登録のオプションを返す（AC-8-6）。 */
@@ -290,7 +333,7 @@ export class Board extends DurableObject<Env> {
     const token = newToken();
     const sessionHash = await hashToken(token);
     const label = normalizeLabel(input.label);
-    return this.ctx.storage.transactionSync((): SetupVerifyResult => {
+    const result = this.ctx.storage.transactionSync((): SetupVerifyResult => {
       const now = this.now();
       // 確かめている間に、同じ設定トークンで先に登録されていたら断る
       if (
@@ -305,6 +348,9 @@ export class Board extends DurableObject<Env> {
       const session = insertSession(sql, { tokenHash: sessionHash, label, reauthAt: now }, now);
       return { ok: true, recoveryCodes: recovery.codes, token, session };
     });
+    // 登録し直したら、それまでのセッションの接続はすべて切る（AC-8-7）
+    if (result.ok) this.closeSockets(null);
+    return result;
   }
 
   /** ログインのオプションを返す。チャレンジは 5 分、1 回だけ使える。 */
@@ -555,7 +601,7 @@ export class Board extends DurableObject<Env> {
     targetId: string,
   ): { ok: true } | ReauthRequired | { ok: false; error: "not-found" } {
     const sql = this.ctx.storage.sql;
-    return this.ctx.storage.transactionSync(() => {
+    const result = this.ctx.storage.transactionSync(() => {
       const now = this.now();
       if (targetId !== sessionId && !hasFreshReauth(sql, sessionId, now)) {
         return { ok: false as const, error: "reauth-required" as const };
@@ -566,6 +612,8 @@ export class Board extends DurableObject<Env> {
       revokeSession(sql, targetId, now);
       return { ok: true as const };
     });
+    if (result.ok) this.closeSockets(targetId);
+    return result;
   }
 
   getChanges(since: number): Changes {
