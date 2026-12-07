@@ -1,4 +1,5 @@
 import { type Context, Hono } from "hono";
+import { imageKey, imageKeys } from "../board/image-keys";
 import type { WriteResult } from "../board/items";
 import { IMAGE_MIMES, SNIFF_BYTES, sniffImageType } from "../domain/image-type";
 import { isUlid } from "../domain/ulid";
@@ -14,10 +15,6 @@ export const imageRoutes = new Hono<AppEnv>();
 export const THUMB_LIMIT_BYTES = MIB;
 /** マルチパートの区切りと、項目の情報の分。 */
 const FORM_OVERHEAD_BYTES = 64 * KIB;
-
-export function imageKey(id: string, version: "original" | "thumb"): string {
-  return `images/${id}/${version}`;
-}
 
 function tooLarge(c: Context<AppEnv>, limitBytes: number) {
   return problem(c, 413, "画像が上限を超えています", { type: "image-too-large", limitBytes });
@@ -126,13 +123,16 @@ imageRoutes.post("/items/image", async (c) => {
     return unsupported(c);
   }
 
-  const keys = [imageKey(meta.id, "original"), imageKey(meta.id, "thumb")];
   await Promise.all([
-    c.env.IMAGES.put(keys[0] ?? "", original, { httpMetadata: { contentType: mime } }),
-    c.env.IMAGES.put(keys[1] ?? "", thumb, { httpMetadata: { contentType: thumbMime } }),
+    c.env.IMAGES.put(imageKey(meta.id, "original"), original, {
+      httpMetadata: { contentType: mime },
+    }),
+    c.env.IMAGES.put(imageKey(meta.id, "thumb"), thumb, {
+      httpMetadata: { contentType: thumbMime },
+    }),
   ]);
   const result = await board.addImage({ ...meta, mime, bytes: original.size });
-  if (!result.ok) await c.env.IMAGES.delete(keys);
+  if (!result.ok) await c.env.IMAGES.delete(imageKeys(meta.id));
   return respond(c, result);
 });
 

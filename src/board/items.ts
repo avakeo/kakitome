@@ -305,14 +305,26 @@ export function consumeItem(sql: SqlStorage, id: string, now: number): ConsumeRe
   if (!row) return { ok: false, error: "not-found" };
   if (row.lifetime !== "once") return { ok: true, consumed: false };
   const seq = nextSeq(sql);
-  sql.exec("UPDATE items SET deleted_at = ?, body = NULL, seq = ? WHERE id = ?", now, seq, id);
+  // 寿命もここで終わらせる。元に戻せず、画像はアラームがすぐ R2 から消す
+  sql.exec(
+    "UPDATE items SET deleted_at = ?, expires_at = ?, body = NULL, seq = ? WHERE id = ?",
+    now,
+    now,
+    seq,
+    id,
+  );
   return { ok: true, consumed: true, seq };
+}
+
+/** 中身がまだ残っているか。テキストは body、画像は R2 から消したら image_mime を空にする。 */
+function hasContent(row: ItemRow): boolean {
+  return row.kind === "text" ? row.body !== null : row.imageMime !== null;
 }
 
 /** 消してから 10 秒以内なら、墓石を生きている項目に戻す（AC-5-4）。 */
 export function restoreItem(sql: SqlStorage, id: string, now: number): WriteResult {
   const row = findItem(sql, id);
-  if (!row || row.deletedAt === null || row.body === null || isExpired(row.expiresAt, now)) {
+  if (!row || row.deletedAt === null || !hasContent(row) || isExpired(row.expiresAt, now)) {
     return { ok: false, error: "not-found" };
   }
   if (now - row.deletedAt >= RESTORE_WINDOW_MS) {

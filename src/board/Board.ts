@@ -3,6 +3,7 @@ import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simp
 import type { Changes } from "../domain/changes";
 import type { Settings } from "../domain/validation";
 import { issueChallenge, takeChallenge } from "./challenges";
+import { imageKeys } from "./image-keys";
 import {
   type ConsumeResult,
   consumeItem,
@@ -56,7 +57,7 @@ import {
   type SessionListItem,
   type SessionView,
 } from "./sessions";
-import { nextWakeAt, sweep } from "./sweep";
+import { markImagesRemoved, nextWakeAt, sweep } from "./sweep";
 import { beginAttempt, resetAttempts } from "./throttle";
 import {
   authenticationOptions,
@@ -73,6 +74,9 @@ export type SetupOptionsResult =
   | { ok: true; options: CreationOptions }
   | Locked
   | { ok: false; error: "invalid-token" };
+
+/** R2 の delete は 1 回に 1,000 キーまで。1 つの画像は 2 キー。 */
+const R2_DELETE_BATCH = 500;
 
 /** 設定トークンの最低の長さ。openssl rand -base64 32 で作ると 44 文字になる。 */
 export const MIN_SETUP_TOKEN_LENGTH = 32;
@@ -150,7 +154,15 @@ export class Board extends DurableObject<Env> {
 
   /** 寿命が来た項目と墓石を片付け、次のアラームを入れ直す（T-24）。 */
   override async alarm(): Promise<void> {
-    this.write((sql, now) => sweep(sql, now));
+    const sql = this.ctx.storage.sql;
+    const images = this.ctx.storage.transactionSync(() => sweep(sql, this.now()));
+    // R2 から消し終えてから印を付ける。R2 で失敗したら例外のままにし、アラームの再試行に任せる
+    for (let i = 0; i < images.length; i += R2_DELETE_BATCH) {
+      const batch = images.slice(i, i + R2_DELETE_BATCH);
+      await this.env.IMAGES.delete(batch.flatMap(imageKeys));
+      this.ctx.storage.transactionSync(() => markImagesRemoved(sql, batch));
+    }
+    this.scheduleSweep();
   }
 
   /** 項目を変える処理を 1 つのトランザクションで行い、次のアラームを入れ直す。 */
