@@ -1,0 +1,12 @@
+# OS
+.DS_Store
+
+# 依存と生成物
+node_modules/
+dist/
+.wrangler/
+
+# 秘密の値
+.env
+.env.*
+.dev.vars
