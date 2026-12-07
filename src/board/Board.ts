@@ -2,6 +2,8 @@ import { DurableObject } from "cloudflare:workers";
 import type { Changes } from "../domain/changes";
 import type { Settings } from "../domain/validation";
 import {
+  type ConsumeResult,
+  consumeItem,
   type DeleteResult,
   deleteItem,
   insertText,
@@ -44,6 +46,10 @@ export class Board extends DurableObject<Env> {
 
   restoreItem(id: string): WriteResult {
     return this.write((sql, now) => restoreItem(sql, id, now));
+  }
+
+  consumeItem(id: string): ConsumeResult {
+    return this.write((sql, now) => consumeItem(sql, id, now));
   }
 
   getSettings(): Settings {

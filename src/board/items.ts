@@ -233,10 +233,28 @@ export function deleteItem(sql: SqlStorage, id: string, now: number): DeleteResu
   return { ok: true, seq };
 }
 
+export type ConsumeResult =
+  | { ok: true; consumed: true; seq: number }
+  | { ok: true; consumed: false }
+  | { ok: false; error: "not-found" };
+
+/**
+ * 「1 回コピーしたら消える」の項目を、中身ごと消す（AC-6-4）。
+ * ほかの寿命の項目では何もしない。中身をすぐ消すので、元に戻せない。
+ */
+export function consumeItem(sql: SqlStorage, id: string, now: number): ConsumeResult {
+  const row = findAlive(sql, id, now);
+  if (!row) return { ok: false, error: "not-found" };
+  if (row.lifetime !== "once") return { ok: true, consumed: false };
+  const seq = nextSeq(sql);
+  sql.exec("UPDATE items SET deleted_at = ?, body = NULL, seq = ? WHERE id = ?", now, seq, id);
+  return { ok: true, consumed: true, seq };
+}
+
 /** 消してから 10 秒以内なら、墓石を生きている項目に戻す（AC-5-4）。 */
 export function restoreItem(sql: SqlStorage, id: string, now: number): WriteResult {
   const row = findItem(sql, id);
-  if (!row || row.deletedAt === null || isExpired(row.expiresAt, now)) {
+  if (!row || row.deletedAt === null || row.body === null || isExpired(row.expiresAt, now)) {
     return { ok: false, error: "not-found" };
   }
   if (now - row.deletedAt >= RESTORE_WINDOW_MS) {
