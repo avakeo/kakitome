@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createUlidFactory } from "./ulid";
+import { createUlidFactory, isUlid } from "./ulid";
 
 const CROCKFORD = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 const zeros = (n: number) => new Uint8Array(n);
@@ -48,5 +48,28 @@ describe("ULID", () => {
     const ulid = createUlidFactory();
     expect(() => ulid(-1)).toThrow(/ULID の時刻/);
     expect(() => ulid(2 ** 48)).toThrow(/ULID の時刻/);
+  });
+});
+
+describe("ULID の形か", () => {
+  it("作った ULID は ULID の形とみなす", () => {
+    const ulid = createUlidFactory();
+    expect(isUlid(ulid(Date.now()))).toBe(true);
+    expect(isUlid("7ZZZZZZZZZZZZZZZZZZZZZZZZZ")).toBe(true);
+  });
+
+  it("長さ、使わない文字（I・L・O・U）、小文字、48 ビットを超える時刻は ULID の形とみなさない", () => {
+    for (const bad of [
+      "",
+      "01ARYZ6S41000000000000000",
+      "01ARYZ6S4100000000000000000",
+      "01ARYZ6S4I0000000000000000",
+      "01ARYZ6S4U0000000000000000",
+      "01aryz6s410000000000000000",
+      "8ZZZZZZZZZZZZZZZZZZZZZZZZZ",
+      "../../etc/passwd000000000",
+    ]) {
+      expect(isUlid(bad), bad).toBe(false);
+    }
   });
 });

@@ -62,3 +62,10 @@ export function createUlidFactory(random: Random = cryptoRandom): (now: number) 
 
 /** アプリ全体で使う ULID の作り手。 */
 export const ulid = createUlidFactory();
+
+const ULID_PATTERN = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+
+/** ULID の形か（先頭の文字は、時刻が 48 ビットに入るので 0〜7）。 */
+export function isUlid(value: string): boolean {
+  return ULID_PATTERN.test(value);
+}
