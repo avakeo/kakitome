@@ -1,9 +1,7 @@
+import { cloudflare } from "@cloudflare/vite-plugin";
 import preact from "@preact/preset-vite";
-import { defineConfig } from "vitest/config";
+import { defineConfig } from "vite";
 
 export default defineConfig({
-  plugins: [preact()],
-  test: {
-    environment: "happy-dom",
-  },
+  plugins: [preact(), cloudflare()],
 });

@@ -7,20 +7,27 @@
     "build": "vite build",
     "lint": "biome check .",
     "format": "biome format --write .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "wrangler types >/dev/null && tsc -p tsconfig.web.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.node.json",
     "test": "vitest run",
-    "check": "biome ci . && tsc --noEmit && vitest run"
+    "check": "biome ci . && npm run typecheck && vitest run",
+    "types": "wrangler types",
+    "deploy": "vite build && wrangler deploy"
   },
   "dependencies": {
+    "hono": "4.13.20",
     "preact": "11.2.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",
+    "@cloudflare/vite-plugin": "1.70.1",
+    "@cloudflare/vitest-plugin": "1.9.0",
     "@preact/preset-vite": "2.10.6",
     "@testing-library/preact": "3.2.6",
+    "@types/node": "24.19.2",
     "happy-dom": "21.0.4",
     "typescript": "7.0.2",
     "vite": "8.3.8",
-    "vitest": "4.1.12"
+    "vitest": "4.1.12",
+    "wrangler": "4.166.0"
   }
 }
