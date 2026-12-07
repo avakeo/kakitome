@@ -2,6 +2,7 @@ import type { RegistrationResponseJSON } from "@simplewebauthn/server";
 import { Hono } from "hono";
 import type { AppEnv } from "./auth";
 import { boardStub } from "./board";
+import { clearSessionCookie } from "./cookie";
 import { isObject, readJson } from "./json";
 import { problem } from "./problem";
 
@@ -47,4 +48,25 @@ accountRoutes.delete("/passkeys/:id", async (c) => {
   if (result.error === "reauth-required") return problem(c, 403, REAUTH_REQUIRED);
   if (result.error === "last-passkey") return problem(c, 409, "最後の 1 つのパスキーは消せません");
   return problem(c, 404, "パスキーが見つかりません");
+});
+
+accountRoutes.get("/sessions", async (c) =>
+  c.json(await boardStub(c.env).listSessions(c.get("session").id)),
+);
+
+/** セッションを無効にする。自分自身のものはログアウトと同じく Cookie も消す（AC-13-2、AC-13-3）。 */
+accountRoutes.delete("/sessions/:id", async (c) => {
+  const self = c.get("session").id;
+  const target = c.req.param("id");
+  const result = await boardStub(c.env).revokeOtherSession(self, target);
+  if (!result.ok) {
+    return result.error === "reauth-required"
+      ? problem(c, 403, REAUTH_REQUIRED)
+      : problem(c, 404, "セッションが見つかりません");
+  }
+  if (target === self) {
+    c.header("set-cookie", clearSessionCookie());
+    c.header("clear-site-data", '"cache"');
+  }
+  return c.body(null, 204);
 });

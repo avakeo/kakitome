@@ -2,7 +2,7 @@ import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simp
 import { type Context, Hono } from "hono";
 import type { AppEnv } from "./auth";
 import { boardStub } from "./board";
-import { sessionCookie } from "./cookie";
+import { clearSessionCookie, sessionCookie } from "./cookie";
 import { isObject, readJson } from "./json";
 import { problem } from "./problem";
 
@@ -102,5 +102,13 @@ authRoutes.post("/reauth/verify", async (c) => {
     response: body.response as unknown as AuthenticationResponseJSON,
   });
   if (!result.ok) return problem(c, 401, "パスキーを確かめられませんでした");
+  return c.body(null, 204);
+});
+
+/** ログアウト：セッションを無効にし、Cookie と、この端末に残った画像のキャッシュを消す（AC-8-14）。 */
+authRoutes.post("/logout", async (c) => {
+  await boardStub(c.env).revokeSession(c.get("session").id);
+  c.header("set-cookie", clearSessionCookie());
+  c.header("clear-site-data", '"cache"');
   return c.body(null, 204);
 });

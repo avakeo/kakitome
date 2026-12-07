@@ -125,3 +125,44 @@ export function markReauth(sql: SqlStorage, id: string, now: number): boolean {
   );
   return cursor.rowsWritten > 0;
 }
+
+export type SessionListItem = {
+  id: string;
+  label: string;
+  createdAt: number;
+  lastUsedAt: number;
+  current: boolean;
+};
+
+/** 有効なセッションの一覧。無効にしたもの、期限が切れたものは出さない（AC-13-1、AC-13-4）。 */
+export function listActiveSessions(
+  sql: SqlStorage,
+  currentId: string,
+  now: number,
+): SessionListItem[] {
+  return sql
+    .exec<SessionRecord>(
+      "SELECT * FROM sessions WHERE revoked_at IS NULL AND expires_at > ? ORDER BY created_at, id",
+      now,
+    )
+    .toArray()
+    .map((record) => ({
+      id: record.id,
+      label: record.label,
+      createdAt: record.created_at,
+      lastUsedAt: record.last_used_at,
+      current: record.id === currentId,
+    }));
+}
+
+export function isActiveSession(sql: SqlStorage, id: string, now: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM sessions WHERE id = ? AND revoked_at IS NULL AND expires_at > ?",
+        id,
+        now,
+      )
+      .toArray().length > 0
+  );
+}

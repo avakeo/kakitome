@@ -44,10 +44,13 @@ import {
   hasFreshReauth,
   hashToken,
   insertSession,
+  isActiveSession,
   isTokenShape,
+  listActiveSessions,
   markReauth,
   newToken,
   revokeSession,
+  type SessionListItem,
   type SessionView,
 } from "./sessions";
 import { nextWakeAt, sweep } from "./sweep";
@@ -464,6 +467,32 @@ export class Board extends DurableObject<Env> {
       .exec("SELECT 1 FROM used_setup_tokens WHERE token_hash = ?", given)
       .toArray();
     return used.length === 0 ? given : null;
+  }
+
+  listSessions(currentId: string): SessionListItem[] {
+    return listActiveSessions(this.ctx.storage.sql, currentId, this.now());
+  }
+
+  /**
+   * セッションを無効にする。ほかの端末のものは、直近 5 分以内に確かめ直したセッションだけができる。
+   * 自分自身のものはログアウトと同じなので、確かめ直さなくてよい（AC-13-2、AC-13-3）。
+   */
+  revokeOtherSession(
+    sessionId: string,
+    targetId: string,
+  ): { ok: true } | ReauthRequired | { ok: false; error: "not-found" } {
+    const sql = this.ctx.storage.sql;
+    return this.ctx.storage.transactionSync(() => {
+      const now = this.now();
+      if (targetId !== sessionId && !hasFreshReauth(sql, sessionId, now)) {
+        return { ok: false as const, error: "reauth-required" as const };
+      }
+      if (!isActiveSession(sql, targetId, now)) {
+        return { ok: false as const, error: "not-found" as const };
+      }
+      revokeSession(sql, targetId, now);
+      return { ok: true as const };
+    });
   }
 
   getChanges(since: number): Changes {
