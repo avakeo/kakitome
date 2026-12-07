@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { gifWithMetadata, pngWithMetadata, webpWithMetadata } from "../domain/test/images";
 import { containsAscii, jpegWithMetadata } from "../domain/test/jpeg";
 import { removeMetadata } from "./image-prep";
 
@@ -26,5 +27,29 @@ describe("送る前のメタデータの除去（T-66）", () => {
       redraw,
     });
     expect(out).toBe(redrawn);
+  });
+});
+
+describe("送る前のメタデータの除去（T-67）", () => {
+  it("AC-3-9 PNG・WebP・GIF も、描き直さずに取り除く", async () => {
+    const redraw = vi.fn(async () => redrawn);
+    for (const [bytes, mime] of [
+      [pngWithMetadata(), "image/png"],
+      [webpWithMetadata(), "image/webp"],
+      [gifWithMetadata(), "image/gif"],
+    ] as const) {
+      const out = await removeMetadata(bytes, mime, { redraw });
+      expect(containsAscii(out, "xmpmeta") || containsAscii(out, "taken at home"), mime).toBe(
+        false,
+      );
+    }
+    expect(redraw).not.toHaveBeenCalled();
+  });
+
+  it("AC-3-9 読めない PNG は、描き直してメタデータを残さない", async () => {
+    const redraw = vi.fn(async () => redrawn);
+    expect(await removeMetadata(pngWithMetadata().slice(0, 20), "image/png", { redraw })).toBe(
+      redrawn,
+    );
   });
 });

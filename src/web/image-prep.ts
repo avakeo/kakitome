@@ -1,4 +1,4 @@
-import { jpegOrientation, stripJpeg } from "../domain/image-meta";
+import { jpegOrientation, stripGif, stripJpeg, stripPng, stripWebp } from "../domain/image-meta";
 import type { ImageMime } from "../domain/image-type";
 
 export type ImageDeps = {
@@ -9,7 +9,10 @@ export type ImageDeps = {
   redraw(bytes: Uint8Array, mime: ImageMime): Promise<Uint8Array>;
 };
 
-/** 送る前にメタデータを取り除く（AC-3-9）。向きが 1 以外の JPEG は描き直す（AC-3-10）。 */
+/**
+ * 送る前にメタデータを取り除く（AC-3-9）。向きが 1 以外の JPEG は描き直す（AC-3-10）。
+ * 形が読めず取り除けないときも、描き直してメタデータを残さない。
+ */
 export async function removeMetadata(
   bytes: Uint8Array,
   mime: ImageMime,
@@ -19,5 +22,6 @@ export async function removeMetadata(
     if (jpegOrientation(bytes) !== 1) return deps.redraw(bytes, mime);
     return stripJpeg(bytes) ?? deps.redraw(bytes, mime);
   }
-  return bytes;
+  const strip = { "image/png": stripPng, "image/webp": stripWebp, "image/gif": stripGif }[mime];
+  return strip(bytes) ?? deps.redraw(bytes, mime);
 }
