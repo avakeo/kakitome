@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { describe, expect, it, vi } from "vitest";
+import styles from "../styles.css?raw";
 import { NOW, textItem } from "../test/items";
 import type { AddResult } from "./Composer";
 import { ItemCard } from "./ItemCard";
@@ -112,5 +113,27 @@ describe("書き換えと削除（T-65）", () => {
     render(<ItemCard item={item} now={NOW} onDelete={onDelete} />);
     fireEvent.click(screen.getByRole("button", { name: "削除" }));
     expect(onDelete).toHaveBeenCalledWith(item);
+  });
+});
+
+describe("画像の項目（T-69）", () => {
+  const image = textItem({
+    id: "01JIMAGE0000000000000000AB",
+    kind: "image",
+    body: null,
+    imageMime: "image/png",
+    imageBytes: 10,
+  });
+
+  it("AC-10-3 一覧では縮小版を表示する", () => {
+    render(<ItemCard item={image} now={NOW} />);
+    const img = screen.getByRole("img", { name: "画像" }) as HTMLImageElement;
+    expect(img.getAttribute("src")).toBe("/api/images/01JIMAGE0000000000000000AB?v=thumb");
+  });
+
+  it("AC-3-7 画像は画面の幅に収まる大きさで表示する（item-image の class）", () => {
+    render(<ItemCard item={image} now={NOW} />);
+    expect(screen.getByRole("img", { name: "画像" }).classList.contains("item-image")).toBe(true);
+    expect(styles).toMatch(/\.item-image\s*\{[^}]*max-width:\s*100%/);
   });
 });

@@ -1,8 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ItemView } from "../domain/changes";
+import { pngWithMetadata } from "../domain/test/images";
 import { App } from "./App";
+import type { Api } from "./api";
 import { fakeApi } from "./test/fake-api";
+import { fakeImageDeps } from "./test/fake-image-deps";
 import { fakeSync } from "./test/fake-sync";
 import { textItem } from "./test/items";
 
@@ -239,5 +242,83 @@ describe("App で書き換え・削除・元に戻す（T-65）", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("App で画像を足す（T-69）", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    setVisibility("visible");
+  });
+
+  const pngFile = () =>
+    new File([new Uint8Array(pngWithMetadata())], "photo.png", { type: "image/png" });
+
+  async function online(api: Api = fakeApi()) {
+    const { sync, sockets } = fakeSync({ seq: 1 });
+    render(<App sync={sync} api={api} imageDeps={fakeImageDeps()} />);
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    sockets[0]?.open();
+    return { api };
+  }
+
+  /** 送られた画像の項目が一覧に出るまで待つ。 */
+  const imageShown = () => screen.findByRole("img", { name: "画像" });
+
+  it("AC-3-1 画像を貼り付けると、画像の項目が追加される", async () => {
+    const { api } = await online();
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: { files: [pngFile()] } });
+    document.dispatchEvent(event);
+    expect(await imageShown()).toBeTruthy();
+    expect(api.addImage).toHaveBeenCalledTimes(1);
+  });
+
+  it("AC-3-2 画像ファイルをドラッグ＆ドロップすると、画像の項目が追加される", async () => {
+    await online();
+    fireEvent.drop(screen.getByRole("main"), { dataTransfer: { files: [pngFile()] } });
+    expect(await imageShown()).toBeTruthy();
+  });
+
+  it("AC-3-3 画像ボタンでファイルを選ぶと、画像の項目が追加される", async () => {
+    await online();
+    const input = screen.getByLabelText("画像を選ぶ") as HTMLInputElement;
+    expect(input.accept).toBe("image/png,image/jpeg,image/gif,image/webp");
+    fireEvent.change(input, { target: { files: [pngFile()] } });
+    expect(await imageShown()).toBeTruthy();
+  });
+
+  it("AC-3-4 対応していない形式は追加せず、使える形式を表示する", async () => {
+    const { api } = await online();
+    const svg = new File(["<svg/>"], "x.png", { type: "image/png" });
+    fireEvent.drop(screen.getByRole("main"), { dataTransfer: { files: [svg] } });
+    expect(await screen.findByText("PNG・JPEG・GIF・WebP の画像だけを追加できます")).toBeTruthy();
+    expect(api.addImage).not.toHaveBeenCalled();
+  });
+
+  it("AC-3-6 送信中は送信中と表示し、失敗したら「もう一度送る」で送り直せる", async () => {
+    const base = fakeApi();
+    let release: (() => void) | undefined;
+    const addImage = vi
+      .fn<Api["addImage"]>()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            release = () => resolve({ ok: false, problem: { status: 0, type: "network" } });
+          }),
+      )
+      .mockImplementation(base.addImage);
+    await online({ ...base, addImage });
+
+    fireEvent.drop(screen.getByRole("main"), { dataTransfer: { files: [pngFile()] } });
+    expect(await screen.findByText("送信中")).toBeTruthy();
+    release?.();
+    expect(await screen.findByText("送れませんでした")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "もう一度送る" }));
+    expect(await imageShown()).toBeTruthy();
+    expect(screen.queryByText("送れませんでした")).toBeNull();
+    expect(addImage).toHaveBeenCalledTimes(2);
+    expect(addImage.mock.calls[0]?.[0].id).toBe(addImage.mock.calls[1]?.[0].id);
   });
 });

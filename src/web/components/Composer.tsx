@@ -8,7 +8,12 @@ type Props = {
   onAdd: (body: string, lifetime: Lifetime | undefined) => Promise<AddResult>;
   /** つながっていないときは押せない（AC-9-3）。 */
   disabled: boolean;
+  /** 画像ボタンでファイルを選んだとき（AC-3-3）。 */
+  onImages?: (files: File[], lifetime: Lifetime | undefined) => void;
 };
+
+/** ファイルを選ぶ画面で出す形式（AC-3-3、AC-3-4）。 */
+export const IMAGE_ACCEPT = "image/png,image/jpeg,image/gif,image/webp";
 
 const LIFETIME_OPTIONS: readonly [Lifetime | "", string][] = [
   ["", "既定の寿命"],
@@ -19,7 +24,7 @@ const LIFETIME_OPTIONS: readonly [Lifetime | "", string][] = [
 ];
 
 /** テキストの入力欄と追加ボタン（AC-2-1〜AC-2-5、AC-6-1）。 */
-export function Composer({ onAdd, disabled }: Props) {
+export function Composer({ onAdd, disabled, onImages }: Props) {
   const [body, setBody] = useState("");
   const [lifetime, setLifetime] = useState<Lifetime | "">("");
   const [error, setError] = useState<string | null>(null);
@@ -68,6 +73,24 @@ export function Composer({ onAdd, disabled }: Props) {
             </option>
           ))}
         </select>
+        {onImages ? (
+          <label class={disabled ? "file-button disabled" : "file-button"}>
+            画像
+            <input
+              type="file"
+              aria-label="画像を選ぶ"
+              accept={IMAGE_ACCEPT}
+              multiple
+              disabled={disabled}
+              onChange={(event) => {
+                const input = event.currentTarget;
+                const files = Array.from(input.files ?? []);
+                input.value = "";
+                if (files.length > 0) onImages(files, lifetime === "" ? undefined : lifetime);
+              }}
+            />
+          </label>
+        ) : null}
         <button type="submit" disabled={blocked}>
           追加
         </button>

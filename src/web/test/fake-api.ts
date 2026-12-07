@@ -1,5 +1,6 @@
 import { vi } from "vitest";
 import type { ItemView } from "../../domain/changes";
+import { DEFAULT_SETTINGS } from "../../domain/validation";
 import type { Api } from "../api";
 import { NOW, textItem } from "./items";
 
@@ -29,6 +30,21 @@ export function fakeApi(overrides: Partial<Api> = {}): Api {
       return { ok: true as const, value: textItem({ id, body: "戻った", seq }) };
     }),
     consumeItem: vi.fn(async () => ({ ok: true as const, value: { consumed: true } })),
+    addImage: vi.fn(async (input) => {
+      seq += 1;
+      const item: ItemView = textItem({
+        id: input.id,
+        slot: input.slot,
+        kind: "image",
+        body: null,
+        imageMime: input.original.mime,
+        imageBytes: input.original.bytes.length,
+        createdAt: NOW + seq,
+        seq,
+      });
+      return { ok: true as const, value: item };
+    }),
+    getSettings: vi.fn(async () => ({ ok: true as const, value: DEFAULT_SETTINGS })),
     ...overrides,
   };
 }

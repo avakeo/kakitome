@@ -157,3 +157,38 @@ button.link {
   background: #333;
   color: #fff;
 }
+
+.item-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.25rem;
+}
+
+.file-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid currentColor;
+  border-radius: 0.25rem;
+  cursor: pointer;
+}
+
+.file-button.disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.file-button input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.pending .item {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}

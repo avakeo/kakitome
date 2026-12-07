@@ -1,5 +1,7 @@
 import type { Changes, ItemView } from "../domain/changes";
+import type { ImageMime } from "../domain/image-type";
 import type { Lifetime } from "../domain/lifetime";
+import type { Settings } from "../domain/validation";
 import type { Problem } from "./messages";
 import { type SocketLike, type SyncDeps, Unauthorized } from "./sync";
 
@@ -17,17 +19,46 @@ export interface Api {
   deleteItem(id: string): Promise<ApiResult<undefined>>;
   restoreItem(id: string): Promise<ApiResult<ItemView>>;
   consumeItem(id: string): Promise<ApiResult<{ consumed: boolean }>>;
+  addImage(input: NewImage): Promise<ApiResult<ItemView>>;
+  getSettings(): Promise<ApiResult<Settings>>;
+}
+
+export type EncodedImage = { bytes: Uint8Array; mime: ImageMime };
+
+/** 送る画像。メタデータを取り除き、縮小版を作ったあとのもの。 */
+export type NewImage = {
+  id: string;
+  slot: number;
+  lifetime?: Lifetime | undefined;
+  original: EncodedImage;
+  thumb: EncodedImage;
+};
+
+function imageForm(input: NewImage): FormData {
+  const form = new FormData();
+  const meta = {
+    id: input.id,
+    slot: input.slot,
+    ...(input.lifetime ? { lifetime: input.lifetime } : {}),
+  };
+  form.set("meta", JSON.stringify(meta));
+  const blob = (image: EncodedImage) =>
+    new Blob([new Uint8Array(image.bytes)], { type: image.mime });
+  form.set("original", blob(input.original), "original");
+  form.set("thumb", blob(input.thumb), "thumb");
+  return form;
 }
 
 const itemPath = (id: string) => `/api/items/${encodeURIComponent(id)}`;
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<ApiResult<T>> {
   let res: Response;
+  const form = body instanceof FormData;
   try {
     res = await fetch(path, {
       method,
-      headers: body === undefined ? {} : { "content-type": "application/json" },
-      body: body === undefined ? null : JSON.stringify(body),
+      headers: body === undefined || form ? {} : { "content-type": "application/json" },
+      body: body === undefined ? null : form ? body : JSON.stringify(body),
     });
   } catch {
     return { ok: false, problem: { status: 0, type: "network" } };
@@ -44,6 +75,8 @@ export const browserApi: Api = {
   deleteItem: (id) => request<undefined>("DELETE", itemPath(id)),
   restoreItem: (id) => request<ItemView>("POST", `${itemPath(id)}/restore`, {}),
   consumeItem: (id) => request<{ consumed: boolean }>("POST", `${itemPath(id)}/consume`, {}),
+  addImage: (input) => request<ItemView>("POST", "/api/items/image", imageForm(input)),
+  getSettings: () => request<Settings>("GET", "/api/settings"),
 };
 
 /** 変更の一覧を取る。ログインが切れていたら Unauthorized を投げる。 */

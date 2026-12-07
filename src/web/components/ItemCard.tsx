@@ -83,7 +83,14 @@ export function ItemCard({ item, now, disabled = false, onCopy, onEdit, onDelete
         >
           {shown}
         </div>
-      ) : null}
+      ) : (
+        <img
+          class="item-image"
+          src={`/api/images/${encodeURIComponent(item.id)}?v=thumb`}
+          alt="画像"
+          loading="lazy"
+        />
+      )}
       <div class="item-footer">
         <span class="remaining">{remainingLabel(item, now)}</span>
         {collapsible ? (

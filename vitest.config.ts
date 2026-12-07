@@ -12,6 +12,8 @@ export default defineConfig({
           environment: "happy-dom",
           include: ["src/web/**/*.test.{ts,tsx}", "src/domain/**/*.test.ts"],
           setupFiles: ["src/web/test/setup.ts"],
+          // styles.css?raw で、CSS の中身をテストから読めるようにする
+          css: { include: [/styles\.css/] },
         },
       },
       {
