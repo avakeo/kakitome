@@ -61,6 +61,7 @@ import {
 } from "./sessions";
 import {
   attachmentOf,
+  CLOSE_POLICY,
   CLOSE_SESSION_ENDED,
   CLOSE_TOO_MANY,
   MAX_SOCKETS_PER_SESSION,
@@ -123,6 +124,8 @@ export class Board extends DurableObject<Env> {
     ctx.blockConcurrencyWhile(async () => {
       migrate(ctx.storage);
     });
+    // ping には、Board を起こさずに pong を返す（hibernation のまま。T-52）
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
 
   /**
@@ -157,6 +160,11 @@ export class Board extends DurableObject<Env> {
       for (const ws of oldest) ws.close(CLOSE_TOO_MANY, "too many connections");
     }
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** 端末から送ってよいのは ping だけ（自動で返す）。ほかのメッセージが来たら切る。 */
+  override async webSocketMessage(ws: WebSocket): Promise<void> {
+    ws.close(CLOSE_POLICY, "unexpected message");
   }
 
   addText(input: NewText): WriteResult {
