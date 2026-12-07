@@ -45,6 +45,7 @@ import {
 import { migrate } from "./schema";
 import {
   findActiveSession,
+  findActiveSessionById,
   hasFreshReauth,
   hashToken,
   insertSession,
@@ -57,6 +58,14 @@ import {
   type SessionListItem,
   type SessionView,
 } from "./sessions";
+import {
+  attachmentOf,
+  CLOSE_TOO_MANY,
+  MAX_SOCKETS_PER_SESSION,
+  SESSION_HEADER,
+  type SocketAttachment,
+  sessionTag,
+} from "./sockets";
 import { markImagesRemoved, nextWakeAt, sweep } from "./sweep";
 import { beginAttempt, resetAttempts } from "./throttle";
 import {
@@ -112,6 +121,40 @@ export class Board extends DurableObject<Env> {
     ctx.blockConcurrencyWhile(async () => {
       migrate(ctx.storage);
     });
+  }
+
+  /**
+   * WebSocket の接続を hibernation で受ける。Worker がログインと Origin を確かめてから呼ぶ。
+   * ここでもセッションが有効かを確かめ、添付データにセッション ID と期限を入れる（design.md 8 章）。
+   * 1 つのセッションで 5 本を超えたら、一番古い接続を切る。
+   */
+  override async fetch(request: Request): Promise<Response> {
+    const sessionId = request.headers.get(SESSION_HEADER) ?? "";
+    const now = this.now();
+    const session = findActiveSessionById(this.ctx.storage.sql, sessionId, now);
+    if (request.headers.get("upgrade")?.toLowerCase() !== "websocket" || !session) {
+      return new Response(null, { status: session ? 426 : 401 });
+    }
+    const pair = new WebSocketPair();
+    const [client, server] = [pair[0], pair[1]];
+    this.ctx.acceptWebSocket(server, [sessionTag(session.id)]);
+    const attachment: SocketAttachment = {
+      sessionId: session.id,
+      expiresAt: session.expiresAt,
+      connectedAt: now,
+    };
+    server.serializeAttachment(attachment);
+
+    const sockets = this.ctx.getWebSockets(sessionTag(session.id));
+    const extra = sockets.length - MAX_SOCKETS_PER_SESSION;
+    if (extra > 0) {
+      const oldest = sockets
+        .filter((ws) => ws !== server)
+        .sort((a, b) => (attachmentOf(a)?.connectedAt ?? 0) - (attachmentOf(b)?.connectedAt ?? 0))
+        .slice(0, extra);
+      for (const ws of oldest) ws.close(CLOSE_TOO_MANY, "too many connections");
+    }
+    return new Response(null, { status: 101, webSocket: client });
   }
 
   addText(input: NewText): WriteResult {

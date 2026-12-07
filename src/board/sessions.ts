@@ -166,3 +166,14 @@ export function isActiveSession(sql: SqlStorage, id: string, now: number): boole
       .toArray().length > 0
   );
 }
+
+/** id で有効なセッションを探す（WebSocket の接続を受けるときに使う）。 */
+export function findActiveSessionById(
+  sql: SqlStorage,
+  id: string,
+  now: number,
+): SessionView | null {
+  const record = sql.exec<SessionRecord>("SELECT * FROM sessions WHERE id = ?", id).toArray()[0];
+  if (!record || record.revoked_at !== null || now >= record.expires_at) return null;
+  return toView(record);
+}
