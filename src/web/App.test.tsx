@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { fakeApi } from "./test/fake-api";
 import { fakeSync } from "./test/fake-sync";
 import { textItem } from "./test/items";
 
@@ -71,5 +72,56 @@ describe("App と同期（T-61）", () => {
     expect(hide).toHaveBeenCalledTimes(1);
     setVisibility("visible");
     expect(show).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("App でテキストを追加する（T-62）", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    setVisibility("visible");
+  });
+
+  async function connected(items = [textItem({ id: "old", body: "前からある", slot: 2 })]) {
+    const { sync, sockets } = fakeSync({ seq: 1, items });
+    const api = fakeApi();
+    render(<App sync={sync} api={api} />);
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    sockets[0]?.open();
+    fireEvent.click(screen.getByRole("button", { name: "スロット 3" }));
+    return { api };
+  }
+
+  it("AC-2-1 追加した項目が、いま開いているスロットの一番上に出る", async () => {
+    const { api } = await connected();
+    fireEvent.input(screen.getByRole("textbox", { name: "書き留める" }), {
+      target: { value: "新しいメモ" },
+    });
+    await waitFor(() =>
+      expect((screen.getByRole("button", { name: "追加" }) as HTMLButtonElement).disabled).toBe(
+        false,
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "追加" }));
+
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(2));
+    expect(screen.getAllByRole("listitem")[0]?.textContent).toContain("新しいメモ");
+    expect(api.addText).toHaveBeenCalledWith(expect.objectContaining({ slot: 2 }));
+  });
+
+  it("AC-2-6 HTML を書いて追加しても、HTML として動かず、文字としてそのまま出る", async () => {
+    const html = '<script>alert(1)</script><img src=x onerror="alert(2)">';
+    const { sync } = fakeSync({ seq: 1, items: [textItem({ body: html })] });
+    const { container } = render(<App sync={sync} api={fakeApi()} />);
+    expect(await screen.findByText(html)).toBeTruthy();
+    expect(container.querySelector("script")).toBeNull();
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("AC-2-5 改行と空白は、表示のときもそのまま残る", async () => {
+    const body = "  1 行目\n\n  3 行目  ";
+    const { sync } = fakeSync({ seq: 1, items: [textItem({ body })] });
+    render(<App sync={sync} api={fakeApi()} />);
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(1));
+    expect(screen.getAllByRole("listitem")[0]?.textContent).toContain(body);
   });
 });
