@@ -10,3 +10,6 @@ dist/
 .env
 .env.*
 .dev.vars
+
+# wrangler types が作る型（pnpm run types で作り直す）
+worker-configuration.d.ts
