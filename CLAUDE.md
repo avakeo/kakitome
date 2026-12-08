@@ -15,12 +15,12 @@
 
 | コマンド | 中身 |
 |---|---|
-| `npm run dev` | 画面と Worker をローカルで動かす（vite + @cloudflare/vite-plugin） |
-| `npm run check` | lint と format の確認（Biome）、型チェック、全テスト。コミットの前に必ず通す |
-| `npm test` | テストだけ。`npx vitest run --project web`（画面）、`--project worker`（Worker と Durable Object）、`--project node`（scripts）で分けて動かせる |
-| `npm run typecheck` | `wrangler types` で型を作ってから、web・worker・設定ファイルの 3 つを型チェックする |
-| `npm run lint`、`npm run format` | Biome の検査と整形 |
-| `npm run build`、`npm run size` | ビルドと、最初に読み込む JavaScript の大きさの検査（gzip で 50KB 以下） |
+| `pnpm run dev` | 画面と Worker をローカルで動かす（vite + @cloudflare/vite-plugin） |
+| `pnpm run check` | lint と format の確認（Biome）、型チェック、全テスト。コミットの前に必ず通す |
+| `pnpm test` | テストだけ。`pnpm exec vitest run --project web`（画面）、`--project worker`（Worker と Durable Object）、`--project node`（scripts）で分けて動かせる |
+| `pnpm run typecheck` | `wrangler types` で型を作ってから、web・worker・設定ファイルの 3 つを型チェックする |
+| `pnpm run lint`、`pnpm run format` | Biome の検査と整形 |
+| `pnpm run build`、`pnpm run size` | ビルドと、最初に読み込む JavaScript の大きさの検査（gzip で 50KB 以下） |
 
 ## ディレクトリ
 
@@ -45,13 +45,16 @@
 
 ## 依存の入れ方
 
-- 公開から 2 週間以上たった版だけを入れる。日付は今日の 2 週間前にする
+- パッケージ管理は pnpm を使う。版は package.json の `packageManager` で固定していて、corepack が合わせる
+- 公開から 2 週間以上たった版だけを入れる。pnpm-workspace.yaml の `minimumReleaseAge: 20160`（分）で、新しすぎる版は pnpm が入れない
 
   ```
-  npm install --before=YYYY-MM-DD <パッケージ>
+  pnpm add <パッケージ>
+  pnpm add -D <パッケージ>
   ```
 
-- `.npmrc` で版を固定している（`save-exact=true`）
+- pnpm-workspace.yaml の `saveExact: true` で版を固定している
+- インストール時のスクリプトは、pnpm-workspace.yaml の `allowBuilds` に書いたもの（esbuild、workerd）だけを動かす。足すときは `pnpm approve-builds <パッケージ>` を使う
 - GitHub Actions の Action は、タグではなくコミットの SHA で固定する
 
 ## 気をつけること

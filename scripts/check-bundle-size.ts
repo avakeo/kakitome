@@ -1,5 +1,5 @@
 // ビルドした画面の、最初に読み込む JavaScript の大きさを測る。上限を超えたら終了コード 1。
-// 使い方: npm run build && npm run size
+// 使い方: pnpm run build && pnpm run size
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";

@@ -2,6 +2,7 @@
   "name": "kakitome",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@12.23.0",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -9,7 +10,7 @@
     "format": "biome format --write .",
     "typecheck": "wrangler types >/dev/null && tsc -p tsconfig.web.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.node.json",
     "test": "vitest run",
-    "check": "biome ci . && npm run typecheck && vitest run",
+    "check": "biome ci . && pnpm run typecheck && vitest run",
     "types": "wrangler types",
     "deploy": "vite build && wrangler deploy",
     "size": "node scripts/check-bundle-size.ts"

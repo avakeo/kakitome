@@ -13,7 +13,7 @@
 
 ### 全作業に共通の完了の定義
 
-1. `npm run check`（lint、format の確認、型チェック、テスト）がすべて通る
+1. `pnpm run check`（lint、format の確認、型チェック、テスト）がすべて通る
 2. その作業の「完了の定義」に書いたテストが、実装の前に落ち、実装の後に通った
 3. 差分を自分で読んだ
 4. Conventional Commits の形でコミットした
@@ -28,7 +28,7 @@
 |---|---|---|
 | マイルストーンの PR ごと | テスト名の一覧（受け入れ条件と同じ文）と、認証・権限・入力の検証にかかわる差分 | テストが条件を正しく表しているかは、条件を決めた人が判断する |
 | M3（認証）の終わり | 別の目線のセキュリティレビュー（P7）の指摘の一覧。どれを直すかを決める | 何を守り、何を受け入れるかは人が決める |
-| M6（画面）の終わり | `npm run dev` で実際に触る | 見た目と使い心地は自動テストで確かめられない |
+| M6（画面）の終わり | `pnpm run dev` で実際に触る | 見た目と使い心地は自動テストで確かめられない |
 | T-81（公開） | Cloudflare へのログイン、ドメイン、`wrangler secret`、Rate Limiting の設定。`wrangler.jsonc` の `RP_ID` と `ORIGINS` を公開するドメインに書き換える（いまは localhost 向け） | アカウントと秘密の値は人だけが扱う |
 | T-81（公開） | 4 OS の実機で、コピー、PWA の追加、Proton Pass のパスキー | 実機は人だけが操作できる |
 
@@ -42,10 +42,10 @@
 
 | ID | 作業 | 完了の定義 | 依存 |
 |---|---|---|---|
-| T-01 | Vite + Preact + TypeScript のプロジェクトを作る。Biome（lint と format）と Vitest を入れ、`npm run check` を用意する | サンプルのテストが 1 つ通る。`npm run check` が通る | なし |
-| T-02 | Worker（Hono）と wrangler の設定を足し、画面のファイルを Workers Static Assets で配る。@cloudflare/vitest-pool-workers を入れる | テスト `GET /api/health は 200 を返す` が通る。`npm run dev` でブラウザに画面が出る（手） | T-01 |
+| T-01 | Vite + Preact + TypeScript のプロジェクトを作る。Biome（lint と format）と Vitest を入れ、`pnpm run check` を用意する | サンプルのテストが 1 つ通る。`pnpm run check` が通る | なし |
+| T-02 | Worker（Hono）と wrangler の設定を足し、画面のファイルを Workers Static Assets で配る。@cloudflare/vitest-pool-workers を入れる | テスト `GET /api/health は 200 を返す` が通る。`pnpm run dev` でブラウザに画面が出る（手） | T-01 |
 | T-03 | Durable Object「Board」の空の形と、SQLite の表を作る仕組み（スキーマの版を持つ）を作る。design.md 2 章の表をすべて作る | テスト `初めて呼んだとき、すべての表ができている`、`2 回目に呼んでも表を作り直さない` が通る | T-02 |
-| T-04 | GitHub Actions で `npm run check` とビルドを回す。最初に読み込む JavaScript の大きさを測るスクリプトを足す | PR でチェックが緑になる。スクリプトは gzip で 50KB を超えたら失敗する（AC-10-1） | T-02 |
+| T-04 | GitHub Actions で `pnpm run check` とビルドを回す。最初に読み込む JavaScript の大きさを測るスクリプトを足す | PR でチェックが緑になる。スクリプトは gzip で 50KB を超えたら失敗する（AC-10-1） | T-02 |
 | T-05 | CLAUDE.md を書く（使うコマンド、ディレクトリの決まり、テストを先に書くこと、作業は tasks.md の 1 つずつ） | 書いたコマンドを実際に打って通る（手） | T-04 |
 
 ## M1. サーバーに依らない関数
