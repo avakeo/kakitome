@@ -4,6 +4,9 @@
 # 依存と生成物
 node_modules/
 dist/
+# Playwright の結果
+test-results/
+playwright-report/
 .wrangler/
 
 # 秘密の値

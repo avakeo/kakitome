@@ -20,6 +20,7 @@
 | `pnpm test` | テストだけ。`pnpm exec vitest run --project web`（画面）、`--project worker`（Worker と Durable Object）、`--project node`（scripts）で分けて動かせる |
 | `pnpm run typecheck` | `wrangler types` で型を作ってから、web・worker・設定ファイルの 3 つを型チェックする |
 | `pnpm run lint`、`pnpm run format` | Biome の検査と整形 |
+| `pnpm run e2e` | E2E（Playwright、Chromium の仮想の認証器）。5174 番で開発サーバーを別に立て、保存先 `.wrangler/e2e-state` を毎回消して最初の登録から始める。初回は `pnpm exec playwright install chromium` が要る |
 | `pnpm run build`、`pnpm run size` | ビルドと、最初に読み込む JavaScript の大きさの検査（gzip で 50KB 以下） |
 
 ## ディレクトリ
@@ -30,6 +31,7 @@
 | src/server/ | Worker（Hono のルート、認証、R2）。`index.ts` が入口で、Board もここから export する |
 | src/board/ | Durable Object「Board」（SQLite、WebSocket、アラーム） |
 | src/web/ | 画面（Preact） |
+| e2e/ | E2E のテスト（Playwright）と、その設定に使う値 |
 | scripts/ | ビルドの検査などのスクリプト。Node で直接動かす（`.ts` の import に拡張子を付ける） |
 
 テストは、対象のファイルの隣に `*.test.ts` / `*.test.tsx` で置く。

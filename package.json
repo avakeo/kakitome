@@ -13,7 +13,8 @@
     "check": "biome ci . && pnpm run typecheck && vitest run",
     "types": "wrangler types",
     "deploy": "vite build && wrangler deploy",
-    "size": "node scripts/check-bundle-size.ts"
+    "size": "node scripts/check-bundle-size.ts",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@simplewebauthn/browser": "14.0.0",
@@ -27,6 +28,7 @@
     "@biomejs/biome": "2.6.8",
     "@cloudflare/vite-plugin": "1.70.1",
     "@cloudflare/vitest-plugin": "1.9.0",
+    "@playwright/test": "1.65.1",
     "@preact/preset-vite": "2.10.6",
     "@testing-library/preact": "3.2.6",
     "@types/node": "24.19.2",
