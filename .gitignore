@@ -4,9 +4,15 @@
 # 依存と生成物
 node_modules/
 dist/
+# Playwright の結果
+test-results/
+playwright-report/
 .wrangler/
 
 # 秘密の値
 .env
 .env.*
 .dev.vars
+
+# wrangler types が作る型（pnpm run types で作り直す）
+worker-configuration.d.ts
