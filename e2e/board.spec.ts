@@ -140,8 +140,11 @@ test("AC-13-2 ほかの端末のセッションを無効にすると、その端
   ).toHaveCount(0);
 
   await expect.poll(() => closed, { timeout: DEV_PROXY_CLOSE_MS }).toBe(true);
-  await expect(devicePage.getByText("つながっていません")).toBeVisible();
   expect((await device.request.get("/api/changes?since=0")).status()).toBe(401);
+  // つなぎ直しが断られたら、その端末はログイン画面に戻る
+  await expect(devicePage.getByRole("button", { name: "パスキーでログイン" })).toBeVisible({
+    timeout: SYNC_MS,
+  });
 
   await device.close();
 });

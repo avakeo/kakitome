@@ -234,4 +234,39 @@ describe("同期のクライアント（T-61）", () => {
     expect(t.timers).toHaveLength(0);
     expect(t.calls).toEqual(["changes:0"]);
   });
+
+  it("AC-13-2 無効にされたあと、つなぎ直しに失敗したら差分を取りにいき、401 ならつなぎ直さずに知らせる", async () => {
+    const t = setUp();
+    let unauthorized = false;
+    t.sync.onUnauthorized = () => {
+      unauthorized = true;
+    };
+    await t.sync.start();
+    t.sockets[0]?.open();
+    await flush();
+
+    // ほかの端末から無効にされ、サーバーが WebSocket を切る
+    t.respondWith(async () => {
+      throw new Unauthorized();
+    });
+    t.sockets[0]?.drop();
+    await t.advance(1000);
+    t.calls.length = 0;
+    // つなぎ直しは 401 で断られ、開かないまま閉じる
+    t.sockets[1]?.drop();
+    await flush();
+
+    expect(t.calls).toEqual(["changes:0"]);
+    expect(unauthorized).toBe(true);
+    expect(t.timers).toHaveLength(0);
+  });
+
+  it("AC-7-5 つなぎ直しに失敗しても、差分が取れればそのままつなぎ直しを続ける", async () => {
+    const t = setUp();
+    await t.sync.start();
+    t.sockets[0]?.drop();
+    await flush();
+    expect(t.delays).toEqual([1000]);
+    expect(t.timers).toHaveLength(1);
+  });
 });

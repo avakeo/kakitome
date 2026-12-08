@@ -130,7 +130,9 @@ export class Sync {
     this.disconnect();
     const socket = this.deps.openSocket();
     this.socket = socket;
+    let opened = false;
     socket.onopen = () => {
+      opened = true;
       this.attempts = 0;
       this.setConnected(true);
       void this.refresh();
@@ -143,6 +145,10 @@ export class Sync {
       this.socket = null;
       this.setConnected(false);
       this.scheduleRetry();
+      // 開かないまま閉じたときは、ログインが切れて断られたのかもしれない。WebSocket では
+      // 理由が分からないので、差分を取って確かめる。401 なら hide() がつなぎ直しを止め、
+      // ログイン画面に戻す（AC-13-2）
+      if (!opened) void this.refresh();
     };
   }
 
