@@ -205,3 +205,104 @@ describe("Markdown 表示の切り替え（T-71）", () => {
     expect(onCopy).toHaveBeenCalledWith(item);
   });
 });
+
+describe("カードを押してコピーする（T-75）", () => {
+  const image = textItem({
+    id: "01JIMAGE0000000000000000AB",
+    kind: "image",
+    body: null,
+    imageMime: "image/png",
+    imageBytes: 10,
+  });
+
+  it("AC-4-4 カードのボタン以外のところを押すと、コピーボタンと同じ動きになる", () => {
+    const onCopy = vi.fn();
+    const item = textItem({ body: "押してコピー" });
+    render(<ItemCard item={item} now={NOW} onCopy={onCopy} />);
+    fireEvent.click(screen.getByText("押してコピー"));
+    expect(onCopy).toHaveBeenCalledWith(item);
+  });
+
+  it("AC-4-4 画像のカードは、押すと画像をコピーする。コピーに対応していなければ保存する", () => {
+    const onCopy = vi.fn();
+    const onSave = vi.fn();
+    const { unmount } = render(<ItemCard item={image} now={NOW} onCopy={onCopy} />);
+    fireEvent.click(screen.getByRole("img", { name: "画像" }));
+    expect(onCopy).toHaveBeenCalledWith(image);
+    unmount();
+
+    render(
+      <ItemCard item={image} now={NOW} canCopyImage={false} onCopy={onCopy} onSave={onSave} />,
+    );
+    fireEvent.click(screen.getByRole("img", { name: "画像" }));
+    expect(onSave).toHaveBeenCalledWith(image);
+  });
+
+  it("AC-4-4 カードの中のボタンを押したときは、そのボタンの動きだけをする", () => {
+    const onCopy = vi.fn();
+    const onDelete = vi.fn();
+    const item = textItem({ body: long });
+    render(<ItemCard item={item} now={NOW} onCopy={onCopy} onDelete={onDelete} />);
+    fireEvent.click(screen.getByRole("button", { name: "全文を見る" }));
+    fireEvent.click(screen.getByRole("button", { name: "削除" }));
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "コピー" }));
+    expect(onCopy).toHaveBeenCalledTimes(1);
+  });
+
+  it("AC-4-4 Markdown 表示のリンクを押したときは、コピーしない", async () => {
+    const onCopy = vi.fn();
+    const loadMarkdown = vi.fn(async () => ({
+      renderMarkdown: () => '<a href="https://example.com/">リンク</a>',
+    }));
+    render(
+      <ItemCard
+        item={textItem({ body: "[リンク](https://example.com/)" })}
+        now={NOW}
+        onCopy={onCopy}
+        loadMarkdown={loadMarkdown}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Markdown で表示" }));
+    const link = await screen.findByRole("link", { name: "リンク" });
+    link.addEventListener("click", (event) => event.preventDefault());
+    fireEvent.click(link);
+    expect(onCopy).not.toHaveBeenCalled();
+  });
+
+  it("AC-4-4 カードの中の文字を選んでいるときは、コピーしない", () => {
+    const onCopy = vi.fn();
+    render(<ItemCard item={textItem({ body: "選ぶ文字" })} now={NOW} onCopy={onCopy} />);
+    const text = screen.getByText("選ぶ文字");
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+    fireEvent.click(text);
+    window.getSelection()?.removeAllRanges();
+    expect(onCopy).not.toHaveBeenCalled();
+  });
+
+  it("AC-4-4 書き換えている途中は、カードを押してもコピーしない", () => {
+    const onCopy = vi.fn();
+    render(
+      <ItemCard
+        item={textItem({ body: "前" })}
+        now={NOW}
+        onCopy={onCopy}
+        onEdit={vi.fn(async (): Promise<AddResult> => ({ ok: true }))}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "編集" }));
+    expect(onCopy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("textbox", { name: "書き換える" }));
+    fireEvent.click(screen.getByRole("listitem"));
+    expect(onCopy).not.toHaveBeenCalled();
+  });
+
+  it("AC-4-4 カードは押せることが分かる見た目にする（item-copyable の class）", () => {
+    render(<ItemCard item={textItem()} now={NOW} onCopy={vi.fn()} />);
+    expect(screen.getByRole("listitem").classList.contains("item-copyable")).toBe(true);
+    expect(styles).toMatch(/\.item-copyable\s*\{[^}]*cursor:\s*pointer/);
+  });
+});

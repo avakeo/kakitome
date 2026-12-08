@@ -88,6 +88,16 @@ export function ItemCard({
     setMarkdown(renderMarkdown(text));
   };
 
+  /** カードのボタン以外のところを押したら、コピー（または保存）する（AC-4-4）。 */
+  const onCardClick = (event: MouseEvent) => {
+    const target = event.target as Element | null;
+    if (target?.closest("button, a, input, textarea, select, label")) return;
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed && selection.toString() !== "") return;
+    if (item.kind === "image" && !canCopyImage) onSave?.(item);
+    else onCopy?.(item);
+  };
+
   if (draft !== null) {
     return (
       <li class="item">
@@ -114,7 +124,8 @@ export function ItemCard({
   }
 
   return (
-    <li class="item">
+    // biome-ignore lint/a11y/useKeyWithClickEvents: キーボードでは、カードの中のコピーボタンを使う
+    <li class="item item-copyable" onClick={onCardClick}>
       {item.kind === "text" && markdown !== null ? (
         <div
           class="item-markdown"

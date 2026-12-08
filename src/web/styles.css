@@ -56,6 +56,15 @@ h1 {
   overflow-wrap: anywhere;
 }
 
+/* 押すとコピーする（AC-4-4） */
+.item-copyable {
+  cursor: pointer;
+}
+
+.item-copyable:hover {
+  border-color: color-mix(in srgb, CanvasText 40%, transparent);
+}
+
 .empty {
   opacity: 0.7;
 }
