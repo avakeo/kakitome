@@ -11,10 +11,18 @@ import {
 import type { Account, PasskeyView, SessionView } from "../account";
 import type { ApiResult } from "../api";
 import { authMessage } from "../auth";
+import { ENTER_MODES, type EnterMode } from "../enter-mode";
 import { formatDateTime } from "../format";
 import { RecoveryCodes } from "./RecoveryCodes";
 
-type Props = { account: Account; onClose: () => void; onLoggedOut: () => void };
+type Props = {
+  account: Account;
+  onClose: () => void;
+  onLoggedOut: () => void;
+  /** この端末の Enter の動き。サーバーには置かない（AC-12-6）。 */
+  enterMode: EnterMode;
+  onEnterModeChange: (mode: EnterMode) => void;
+};
 
 const LIFETIMES: readonly [Lifetime, string][] = [
   ["10m", "10 分"],
@@ -36,7 +44,7 @@ function rangeMessage(error: SettingsError): string {
 }
 
 /** 設定の画面：上限、既定の寿命、パスキー、回復コード、ログイン中の端末（AC-12-1、AC-13-1）。 */
-export function Settings({ account, onClose, onLoggedOut }: Props) {
+export function Settings({ account, onClose, onLoggedOut, enterMode, onEnterModeChange }: Props) {
   const [textKb, setTextKb] = useState("");
   const [imageMb, setImageMb] = useState("");
   const [lifetime, setLifetime] = useState<Lifetime>("24h");
@@ -175,6 +183,23 @@ export function Settings({ account, onClose, onLoggedOut }: Props) {
         ))}
         <button type="submit">設定を保存</button>
       </form>
+
+      <section class="settings-form">
+        <h2>この端末</h2>
+        <label>
+          Enter キー
+          <select
+            value={enterMode}
+            onChange={(e) => onEnterModeChange(e.currentTarget.value as EnterMode)}
+          >
+            {ENTER_MODES.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </section>
 
       <section>
         <h2>パスキー</h2>

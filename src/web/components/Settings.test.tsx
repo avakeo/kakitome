@@ -8,8 +8,17 @@ import { Settings } from "./Settings";
 
 function show(account = fakeAccount()) {
   const onLoggedOut = vi.fn();
-  render(<Settings account={account} onClose={() => {}} onLoggedOut={onLoggedOut} />);
-  return { account, onLoggedOut };
+  const onEnterModeChange = vi.fn();
+  render(
+    <Settings
+      account={account}
+      onClose={() => {}}
+      onLoggedOut={onLoggedOut}
+      enterMode="submit"
+      onEnterModeChange={onEnterModeChange}
+    />,
+  );
+  return { account, onLoggedOut, onEnterModeChange };
 }
 
 describe("設定の画面：上限と既定の寿命（T-73）", () => {
@@ -124,5 +133,21 @@ describe("設定の画面：パスキーと回復コード（T-73）", () => {
     fireEvent.click(await screen.findByRole("button", { name: "ログアウト" }));
     await waitFor(() => expect(onLoggedOut).toHaveBeenCalled());
     expect(account.logout).toHaveBeenCalled();
+  });
+});
+
+describe("設定の画面：この端末（T-76）", () => {
+  it("AC-12-6 Enter の動きを選べ、選んだらすぐに変わる。サーバーには送らない", async () => {
+    const { account, onEnterModeChange } = show();
+    const select = (await screen.findByLabelText("Enter キー")) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual([
+      "Enter で追加、Shift+Enter で改行",
+      "Enter で改行、Ctrl+Enter（Cmd+Enter）で追加",
+    ]);
+    expect(select.value).toBe("submit");
+
+    fireEvent.change(select, { target: { value: "newline" } });
+    expect(onEnterModeChange).toHaveBeenCalledWith("newline");
+    expect(account.putSettings).not.toHaveBeenCalled();
   });
 });

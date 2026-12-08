@@ -18,17 +18,45 @@ describe("テキストの追加（T-62）", () => {
     expect(onAdd).toHaveBeenCalledWith("メモ", undefined);
   });
 
-  it("AC-2-2 Ctrl+Enter と Cmd+Enter は追加ボタンと同じ。Enter だけでは追加しない", async () => {
+  it("AC-2-2 Enter は追加ボタンと同じ。Shift+Enter では追加しない（改行になる）", async () => {
     const { onAdd, input } = setUp();
+    fireEvent.input(input, { target: { value: "a" } });
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+    expect(onAdd).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(1));
+  });
+
+  it("AC-2-2 Ctrl+Enter と Cmd+Enter も追加ボタンと同じ", async () => {
+    const { onAdd, input } = setUp();
+    fireEvent.input(input, { target: { value: "a" } });
+    fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(1));
+    fireEvent.input(input, { target: { value: "b" } });
+    fireEvent.keyDown(input, { key: "Enter", metaKey: true });
+    await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(2));
+  });
+
+  it("AC-2-2 日本語の変換を確定するための Enter では追加しない", () => {
+    const { onAdd, input } = setUp();
+    fireEvent.input(input, { target: { value: "にほんご" } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    // Safari は変換の確定を keyCode 229 で知らせる
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    expect(onAdd).not.toHaveBeenCalled();
+  });
+
+  it("AC-12-6 「Enter で改行」にしたときは、Enter では追加せず、Ctrl+Enter と Cmd+Enter で追加する", async () => {
+    const onAdd = vi.fn(async (): Promise<AddResult> => ({ ok: true }));
+    render(<Composer onAdd={onAdd} disabled={false} enterMode="newline" />);
+    const input = screen.getByRole("textbox", { name: "書き留める" });
     fireEvent.input(input, { target: { value: "a" } });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onAdd).not.toHaveBeenCalled();
 
     fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
     await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(1));
-    fireEvent.input(input, { target: { value: "b" } });
-    fireEvent.keyDown(input, { key: "Enter", metaKey: true });
-    await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(2));
   });
 
   it("AC-2-3 入力欄が空、または空白と改行だけのとき、追加ボタンを押せない", () => {

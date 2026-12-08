@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
 import type { Lifetime } from "../../domain/lifetime";
 import { isBlank } from "../../domain/validation";
+import { type EnterMode, isSubmitKey } from "../enter-mode";
 
 export type AddResult = { ok: true } | { ok: false; message: string };
 
@@ -10,6 +11,8 @@ type Props = {
   disabled: boolean;
   /** 画像ボタンでファイルを選んだとき（AC-3-3）。 */
   onImages?: (files: File[], lifetime: Lifetime | undefined) => void;
+  /** Enter の動き（AC-2-2、AC-12-6）。 */
+  enterMode?: EnterMode;
 };
 
 /** ファイルを選ぶ画面で出す形式（AC-3-3、AC-3-4）。 */
@@ -24,7 +27,7 @@ const LIFETIME_OPTIONS: readonly [Lifetime | "", string][] = [
 ];
 
 /** テキストの入力欄と追加ボタン（AC-2-1〜AC-2-5、AC-6-1）。 */
-export function Composer({ onAdd, disabled, onImages }: Props) {
+export function Composer({ onAdd, disabled, onImages, enterMode = "submit" }: Props) {
   const [body, setBody] = useState("");
   const [lifetime, setLifetime] = useState<Lifetime | "">("");
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +58,7 @@ export function Composer({ onAdd, disabled, onImages }: Props) {
         value={body}
         onInput={(event) => setBody(event.currentTarget.value)}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+          if (isSubmitKey(event, enterMode)) {
             event.preventDefault();
             void submit();
           }

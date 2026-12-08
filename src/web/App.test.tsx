@@ -419,3 +419,28 @@ describe("App から設定の画面を開く（T-73）", () => {
     expect(await screen.findByRole("textbox", { name: "書き留める" })).toBeTruthy();
   });
 });
+
+describe("App と Enter の動き（T-76）", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    setVisibility("visible");
+  });
+
+  it("AC-12-6 設定で「Enter で改行」にすると、その端末では Enter で追加しなくなり、開き直しても残る", async () => {
+    const { sync, sockets } = fakeSync({ seq: 1 });
+    const api = fakeApi();
+    render(<App sync={sync} api={api} account={fakeAccount()} />);
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    sockets[0]?.open();
+
+    fireEvent.click(screen.getByRole("button", { name: "設定" }));
+    fireEvent.change(await screen.findByLabelText("Enter キー"), { target: { value: "newline" } });
+    fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+
+    const input = await screen.findByRole("textbox", { name: "書き留める" });
+    fireEvent.input(input, { target: { value: "a" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(api.addText).not.toHaveBeenCalled();
+    expect(localStorage.getItem("kakitome.enter")).toBe("newline");
+  });
+});

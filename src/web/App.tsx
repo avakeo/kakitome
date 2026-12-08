@@ -11,6 +11,7 @@ import { type AddResult, Composer } from "./components/Composer";
 import { Dots } from "./components/Dots";
 import { Settings } from "./components/Settings";
 import { SlotView } from "./components/SlotView";
+import { type EnterMode, loadEnterMode, saveEnterMode } from "./enter-mode";
 import { type ImageDeps, prepareImage } from "./image-prep";
 import { messageFor } from "./messages";
 import { loadSlot, saveSlot } from "./slots";
@@ -74,6 +75,7 @@ export function App({
   });
   const state = useSync(sync);
   const [slot, setSlot] = useState(() => loadSlot(localStorage));
+  const [enterMode, setEnterMode] = useState(() => loadEnterMode(localStorage));
   const now = useNow();
   const [notice, setNotice] = useState<string | null>(null);
   const [undo, setUndo] = useState<ItemView | null>(null);
@@ -97,6 +99,11 @@ export function App({
     const timer = window.setTimeout(() => setUndo(null), UNDO_MS);
     return () => window.clearTimeout(timer);
   }, [undo]);
+
+  const changeEnterMode = (mode: EnterMode) => {
+    setEnterMode(mode);
+    saveEnterMode(localStorage, mode);
+  };
 
   const select = (next: number) => {
     setSlot(next);
@@ -257,6 +264,8 @@ export function App({
         account={account}
         onClose={() => setView("board")}
         onLoggedOut={() => onUnauthorized?.()}
+        enterMode={enterMode}
+        onEnterModeChange={changeEnterMode}
       />
     );
   }
@@ -285,6 +294,7 @@ export function App({
       <Composer
         onAdd={addText}
         disabled={!state.connected}
+        enterMode={enterMode}
         onImages={(files, lifetime) => void addImages(files, lifetime)}
       />
       {shownPending.length > 0 ? (
