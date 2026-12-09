@@ -203,6 +203,87 @@ fn ac_14_10_確かめ直しではトークンを保管しない() {
 }
 
 #[test]
+fn ac_14_7_少し遅れて届く戻りを_待って受け取る() {
+    let session = LoginSession::start(Device::Mac, LoginPurpose::Login).unwrap();
+    let port = session.port();
+    let state = session.state().to_string();
+
+    let sender = thread::spawn(move || {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        // ブラウザの戻りは、接続してすぐには来ないこともある
+        thread::sleep(Duration::from_millis(200));
+        write!(
+            stream,
+            "GET /callback?code=GOOD&state={state} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        stream.flush().unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+    });
+
+    let code = session.wait_for_callback(Duration::from_secs(3)).unwrap();
+    assert_eq!(code.code, "GOOD");
+    sender.join().unwrap();
+}
+
+#[test]
+fn ac_14_7_何も送らない接続があってもそのあとの戻りを受け取れる() {
+    let session = LoginSession::start(Device::Mac, LoginPurpose::Login).unwrap();
+    let port = session.port();
+    let state = session.state().to_string();
+
+    let idle = thread::spawn(move || {
+        let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        thread::sleep(Duration::from_millis(300));
+        drop(stream);
+    });
+
+    let good = thread::spawn({
+        let state = state.clone();
+        move || {
+            thread::sleep(Duration::from_millis(100));
+            let response = call_callback(port, &format!("/callback?code=GOOD&state={state}"));
+            assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+        }
+    });
+
+    let code = session.wait_for_callback(Duration::from_secs(3)).unwrap();
+    assert_eq!(code.code, "GOOD");
+    idle.join().unwrap();
+    good.join().unwrap();
+}
+
+#[test]
+fn ac_14_7_長すぎる1行は捨ててそのあとの戻りを受け取れる() {
+    let session = LoginSession::start(Device::Mac, LoginPurpose::Login).unwrap();
+    let port = session.port();
+    let state = session.state().to_string();
+
+    let long = thread::spawn(move || {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let garbage = "x".repeat(9000);
+        let _ = write!(stream, "GET /{garbage} HTTP/1.1\r\n\r\n");
+        let _ = stream.flush();
+    });
+
+    let good = thread::spawn({
+        let state = state.clone();
+        move || {
+            thread::sleep(Duration::from_millis(100));
+            let response = call_callback(port, &format!("/callback?code=GOOD&state={state}"));
+            assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+        }
+    });
+
+    let code = session.wait_for_callback(Duration::from_secs(3)).unwrap();
+    assert_eq!(code.code, "GOOD");
+    long.join().unwrap();
+    good.join().unwrap();
+}
+
+#[test]
 fn ac_14_9_トークンの_api_と_json_でやりとりする() {
     let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
     let base = format!("http://{}", server.server_addr());

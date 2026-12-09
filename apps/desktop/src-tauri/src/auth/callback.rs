@@ -9,6 +9,10 @@ use super::pkce::{authorize_url, new_pkce_verifier, new_state, pkce_challenge};
 use super::{AuthError, Device, LoginPurpose};
 
 const CALLBACK_PATH: &str = "/callback";
+/// 1 行とヘッダー1行の長さの上限（これより長ければ捨てる）。
+const MAX_LINE_BYTES: usize = 8 * 1024;
+/// 1 つの接続を読む・書くの上限。遅い接続で待ち受けを止めない。
+const IO_TIMEOUT: Duration = Duration::from_secs(5);
 
 /** アプリのログインの 1 回分。127.0.0.1 の空いている番号で待ち受ける（design.md 14 章）。 */
 pub struct LoginSession {
@@ -101,20 +105,49 @@ impl LoginSession {
     }
 }
 
-/** 1 つの戻りを読む。認可コードを返せたら Some、断ったら None。 */
-fn handle_connection(stream: TcpStream, expected_state: &str) -> Option<String> {
-    let mut writer = stream.try_clone().ok()?;
-    let mut reader = BufReader::new(stream);
-    let mut request_line = String::new();
-    if reader.read_line(&mut request_line).ok()? == 0 {
-        return None;
-    }
-    // ヘッダーは使わないが、読み切ってから応答する
+/** 1 行を読む。長さが上限を超えたり、読み切れなかったりしたら None。 */
+fn read_line_limited<R: BufRead>(reader: &mut R, limit: usize) -> Option<String> {
+    let mut line = Vec::new();
     loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).ok()? == 0 {
+        let (consumed, found_newline, at_eof) = {
+            let available = reader.fill_buf().ok()?;
+            if available.is_empty() {
+                (0, false, true)
+            } else if let Some(pos) = available.iter().position(|byte| *byte == b'\n') {
+                line.extend_from_slice(&available[..=pos]);
+                (pos + 1, true, false)
+            } else {
+                line.extend_from_slice(available);
+                (available.len(), false, false)
+            }
+        };
+        if line.len() > limit {
+            return None;
+        }
+        reader.consume(consumed);
+        if found_newline || at_eof {
             break;
         }
+    }
+    if line.is_empty() {
+        return None;
+    }
+    String::from_utf8(line).ok()
+}
+
+/** 1 つの戻りを読む。認可コードを返せたら Some、断ったら None。 */
+fn handle_connection(stream: TcpStream, expected_state: &str) -> Option<String> {
+    // 待ち受けはノンブロッキングにしているが、accept した接続もそれを引き継ぐ（mac の BSD 系）。
+    // そのままだと、まだ届いていない戻りをすぐ諦めてしまうため、ブロッキングに戻す。
+    let _ = stream.set_nonblocking(false);
+    let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
+
+    let mut writer = stream.try_clone().ok()?;
+    let mut reader = BufReader::new(stream);
+    let request_line = read_line_limited(&mut reader, MAX_LINE_BYTES)?;
+    // ヘッダーは使わないが、読み切ってから応答する
+    while let Some(line) = read_line_limited(&mut reader, MAX_LINE_BYTES) {
         if line == "\r\n" || line == "\n" {
             break;
         }
