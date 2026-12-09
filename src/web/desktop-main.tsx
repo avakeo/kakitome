@@ -8,7 +8,7 @@ import {
   DESKTOP_API_BASE,
   desktopVisibility,
 } from "./desktop";
-import { tauriBridge } from "./desktop-tauri";
+import { tauriBridge, tauriClipboard, tauriOpenExternal } from "./desktop-tauri";
 import { Sync } from "./sync";
 
 /**
@@ -18,6 +18,8 @@ import { Sync } from "./sync";
 export function renderDesktop(root: HTMLElement): void {
   const bridge = tauriBridge();
   const config = { base: DESKTOP_API_BASE, bridge };
+  // コピーは OS のクリップボードへ。リンクはシステムのブラウザで開く（AC-14-5、AC-14-11）
+  const clipboard = tauriClipboard();
   render(
     <App
       sync={new Sync(createDesktopSyncDeps(config))}
@@ -25,6 +27,9 @@ export function renderDesktop(root: HTMLElement): void {
       imageSrc={createDesktopImageSrc(config)}
       visibility={desktopVisibility(bridge)}
       autostart={tauriAutostart}
+      clipboard={clipboard}
+      imageClipboard={clipboard}
+      onOpenExternal={(url) => void tauriOpenExternal(url)}
     />,
     root,
   );

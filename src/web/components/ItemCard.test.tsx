@@ -312,6 +312,27 @@ describe("カードを押してコピーする（T-75）", () => {
     expect(onCopy).not.toHaveBeenCalled();
   });
 
+  it("AC-14-11 デスクトップでは、Markdown のリンクをシステムのブラウザで開く", async () => {
+    const onCopy = vi.fn();
+    const onOpenExternal = vi.fn();
+    const loadMarkdown = vi.fn(async () => ({
+      renderMarkdown: () => '<a href="https://example.com/">リンク</a>',
+    }));
+    render(
+      <ItemCard
+        item={textItem({ body: "[リンク](https://example.com/)" })}
+        now={NOW}
+        onCopy={onCopy}
+        onOpenExternal={onOpenExternal}
+        loadMarkdown={loadMarkdown}
+      />,
+    );
+    const link = await screen.findByRole("link", { name: "リンク" });
+    fireEvent.click(link);
+    expect(onOpenExternal).toHaveBeenCalledWith("https://example.com/");
+    expect(onCopy).not.toHaveBeenCalled();
+  });
+
   it("AC-4-4 カードの中の文字を選んでいるときは、コピーしない", () => {
     const onCopy = vi.fn();
     render(<ItemCard item={textItem({ body: "選ぶ文字" })} now={NOW} onCopy={onCopy} />);

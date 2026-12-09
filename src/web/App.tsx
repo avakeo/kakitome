@@ -41,6 +41,8 @@ export type AppProps = {
   imageSrc?: ((id: string, version: "original" | "thumb") => Promise<string>) | undefined;
   /** デスクトップだけ。自動起動の切り替え（AC-14-12）。 */
   autostart?: Autostart | undefined;
+  /** デスクトップでは、Markdown のリンクをシステムのブラウザで開く（AC-14-11）。 */
+  onOpenExternal?: ((url: string) => void) | undefined;
 };
 
 /** このブラウザが PNG の画像をクリップボードに入れられるなら、その方法を返す。 */
@@ -72,6 +74,7 @@ export function App({
   visibility,
   imageSrc,
   autostart,
+  onOpenExternal,
 }: AppProps) {
   const [view, setView] = useState<"board" | "settings">("board");
   const [imageClipboard] = useState(() =>
@@ -342,6 +345,7 @@ export function App({
         onSave={(item) => void save(item)}
         canCopyImage={imageClipboard !== null}
         imageSrc={imageSrc}
+        onOpenExternal={onOpenExternal}
       />
       {undo ? (
         <p class="undo" role="status">

@@ -39,6 +39,8 @@ type Props = ItemActions & {
   canCopyImage?: boolean;
   /** デスクトップでは、Bearer で取った画像を blob: の URL にして渡す（T-95）。 */
   imageSrc?: ((id: string, version: "original" | "thumb") => Promise<string>) | undefined;
+  /** デスクトップでは、Markdown のリンクをシステムのブラウザで開く（AC-14-11）。 */
+  onOpenExternal?: ((url: string) => void) | undefined;
 };
 
 /** 1 つの項目。テキストは 5 行を超えたら折りたたみ、残り時間を出す（AC-2-7、AC-2-8、AC-6-5）。 */
@@ -48,6 +50,7 @@ export function ItemCard({
   disabled = false,
   canCopyImage = true,
   imageSrc,
+  onOpenExternal,
   onCopy,
   onEdit,
   onDelete,
@@ -122,6 +125,20 @@ export function ItemCard({
     setSaving(false);
     if (result.ok) cancelEdit();
     else setError(result.message);
+  };
+
+  /**
+   * Markdown のリンクを押したとき。デスクトップでは、窓の中ではなく
+   * システムのブラウザで開く（AC-14-11）。ブラウザでは何もしない。
+   */
+  const onMarkdownClick = (event: MouseEvent) => {
+    if (!onOpenExternal) return;
+    const anchor = (event.target as Element | null)?.closest?.(
+      "a[href]",
+    ) as HTMLAnchorElement | null;
+    if (!anchor) return;
+    event.preventDefault();
+    onOpenExternal(anchor.href);
   };
 
   /** カードのボタン以外のところを押したら、コピー（または保存）する（AC-4-4）。 */
@@ -215,9 +232,12 @@ export function ItemCard({
         ) : null}
       </fieldset>
       {item.kind === "text" && markdown !== null ? (
+        // biome-ignore lint/a11y/useKeyWithClickEvents: キーボードではリンク自体を押せる（click イベントが来る）
+        // biome-ignore lint/a11y/noStaticElementInteractions: リンクのクリックをシステムのブラウザで開くためだけに奪う
         <div
           class={collapsible && !open ? "item-markdown collapsed" : "item-markdown"}
           data-testid="item-markdown"
+          onClick={onMarkdownClick}
           // DOMPurify を通した HTML。dangerouslySetInnerHTML を使うのはここだけ（design.md 9 章）
           // biome-ignore lint/security/noDangerouslySetInnerHtml: renderMarkdown で無害にしてある
           dangerouslySetInnerHTML={{ __html: markdown }}

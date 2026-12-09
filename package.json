@@ -24,6 +24,8 @@
     "@simplewebauthn/browser": "14.0.0",
     "@simplewebauthn/server": "14.1.0",
     "@tauri-apps/api": "2.12.5",
+    "@tauri-apps/plugin-clipboard-manager": "2.5.0",
+    "@tauri-apps/plugin-opener": "2.7.3",
     "dompurify": "3.5.0",
     "hono": "4.13.20",
     "marked": "18.2.1",

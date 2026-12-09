@@ -1,5 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { Image } from "@tauri-apps/api/image";
+import {
+  writeImage as writeImageToClipboard,
+  writeText as writeTextToClipboard,
+} from "@tauri-apps/plugin-clipboard-manager";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import type { DesktopBridge } from "./desktop";
 
 /** Rust が窓の表示と非表示を知らせるイベント（T-96 で送る）。 */
@@ -30,4 +36,37 @@ export function tauriBridge(): DesktopBridge {
       };
     },
   };
+}
+
+/** テキストと画像を、OS のクリップボードに入れる（AC-14-5）。 */
+export function tauriClipboard(): {
+  writeText(text: string): Promise<void>;
+  write(png: Promise<Blob>): Promise<void>;
+} {
+  return {
+    writeText: (text) => writeTextToClipboard(text),
+    write: async (png) => {
+      const blob = await png;
+      // PNG のバイト列を Rust で読み直してから、クリップボードに入れる
+      const image = await Image.fromBytes(new Uint8Array(await blob.arrayBuffer()));
+      try {
+        await writeImageToClipboard(image);
+      } finally {
+        await image.close().catch(() => {});
+      }
+    },
+  };
+}
+
+/** システムのブラウザで開ける種類。https、http、mailto だけ（design.md 14 章）。 */
+const OPENABLE = /^(https?:|mailto:)/i;
+
+export function isOpenableUrl(url: string): boolean {
+  return OPENABLE.test(url.trim());
+}
+
+/** 外のリンクを、システムのブラウザで開く（AC-14-11）。 */
+export async function tauriOpenExternal(url: string): Promise<void> {
+  if (!isOpenableUrl(url)) throw new Error("このリンクは開けません");
+  await openUrl(url.trim());
 }

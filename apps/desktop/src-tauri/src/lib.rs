@@ -120,6 +120,32 @@ fn tray_menu_action(id: &str) -> TrayMenuAction {
     }
 }
 
+/// 窓の中で移動できる宛先か。アプリの画面だけに絞る（AC-14-11、design.md 14 章）。
+fn is_app_url(raw: &str) -> bool {
+    let Ok(url) = url::Url::parse(raw) else {
+        return false;
+    };
+    match url.scheme() {
+        // mac は tauri://localhost、Windows は http://tauri.localhost で画面を出す
+        "tauri" => url.host_str() == Some("localhost"),
+        "http" => {
+            url.host_str() == Some("tauri.localhost")
+                // 開発中は、vite の dev サーバーからも読めるようにする
+                || (cfg!(debug_assertions)
+                    && matches!(url.host_str(), Some("localhost" | "127.0.0.1")))
+        }
+        "about" => url.path() == "blank",
+        _ => false,
+    }
+}
+
+/// 窓の中の移動を、アプリの画面だけに絞るプラグイン（AC-14-11）。
+fn navigation_guard_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("kakitome-navigation")
+        .on_navigation(|_webview, url| is_app_url(url.as_str()))
+        .build()
+}
+
 /// トレイのアイコンを作る。左クリックで窓を開け閉めし、メニューからも開け閉め・終了できる。
 fn build_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let toggle_item = MenuItem::with_id(
@@ -178,6 +204,9 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
         ))
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(navigation_guard_plugin())
         .invoke_handler(tauri::generate_handler![
             app_access_token,
             autostart_enabled,
@@ -226,12 +255,27 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{tray_menu_action, TrayMenuAction, MENU_QUIT, MENU_TOGGLE};
+    use super::{is_app_url, tray_menu_action, TrayMenuAction, MENU_QUIT, MENU_TOGGLE};
 
     #[test]
     fn tray_menu_ids_map_to_actions() {
         assert_eq!(tray_menu_action(MENU_TOGGLE), TrayMenuAction::Toggle);
         assert_eq!(tray_menu_action(MENU_QUIT), TrayMenuAction::Quit);
         assert_eq!(tray_menu_action("unknown"), TrayMenuAction::Ignore);
+    }
+
+    #[test]
+    fn ac_14_11_窓の中の移動はアプリの画面だけに絞る() {
+        // mac の tauri://、Windows の http://tauri.localhost だけを許す
+        assert!(is_app_url("tauri://localhost/index.html"));
+        assert!(is_app_url("http://tauri.localhost/index.html"));
+        assert!(is_app_url("about:blank"));
+        // 外のページへは、窓の中では移れない（システムのブラウザで開く）
+        assert!(!is_app_url("https://example.com/"));
+        assert!(!is_app_url("http://example.com/"));
+        assert!(!is_app_url("https://tauri.localhost.evil.example/"));
+        assert!(!is_app_url("tauri://evil.example/index.html"));
+        assert!(!is_app_url("data:text/html,hi"));
+        assert!(!is_app_url("file:///etc/passwd"));
     }
 }
