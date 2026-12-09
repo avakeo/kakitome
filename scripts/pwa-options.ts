@@ -22,11 +22,13 @@ export const MANIFEST = {
 /**
  * Service Worker は画面のファイルだけを先にキャッシュする。API の応答と画像はキャッシュしない
  * （共用の PC に中身を残さないため。design.md 9 章、AC-8-14）。
+ * アプリのログインのページ（/app-login）は、古い版の画面が返ってログインを始められなくならないように、
+ * キャッシュの画面を返さず毎回サーバーから読む（AC-14-7）。
  */
 export const WORKBOX = {
   globPatterns: ["**/*.{html,js,css,png,webmanifest}"],
   navigateFallback: "index.html",
-  navigateFallbackDenylist: [/^\/api\//],
+  navigateFallbackDenylist: [/^\/api\//, /^\/app-login\/?(\?|$)/],
   runtimeCaching: [] as never[],
   cleanupOutdatedCaches: true,
 };
