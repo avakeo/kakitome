@@ -33,3 +33,22 @@ describe("ドット（T-60）", () => {
     expect(onSelect).toHaveBeenCalledWith(4);
   });
 });
+
+describe("ドットの塗り（T-83）", () => {
+  it("AC-1-6 項目があるスロットは塗りつぶし、ないスロットは中が空いた丸にする", () => {
+    const filled = [true, false, false, true, false, false, false];
+    render(<Dots current={0} filled={filled} onSelect={() => {}} />);
+    const dots = screen.getAllByRole("button");
+    expect(dots.map((d) => !d.className.includes("empty"))).toEqual(filled);
+  });
+
+  it("AC-1-3 いま開いているスロットに項目がなくても、ほかのドットと見分けられる", () => {
+    render(
+      <Dots current={1} filled={[true, false, true, true, true, true, true]} onSelect={() => {}} />,
+    );
+    const dots = screen.getAllByRole("button");
+    expect(dots[1]?.className).toContain("current");
+    expect(dots[1]?.className).toContain("empty");
+    expect(dots[1]?.getAttribute("aria-pressed")).toBe("true");
+  });
+});
