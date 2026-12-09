@@ -131,6 +131,15 @@ describe("画像の項目（T-69）", () => {
     expect(img.getAttribute("src")).toBe("/api/images/01JIMAGE0000000000000000AB?v=thumb");
   });
 
+  it("AC-14-4 デスクトップでは、Bearer で取った画像を blob: の URL で表示する", async () => {
+    const imageSrc = vi.fn(async () => "blob:kakitome");
+    render(<ItemCard item={image} now={NOW} imageSrc={imageSrc} />);
+
+    const img = screen.getByRole("img", { name: "画像" }) as HTMLImageElement;
+    await waitFor(() => expect(img.getAttribute("src")).toBe("blob:kakitome"));
+    expect(imageSrc).toHaveBeenCalledWith("01JIMAGE0000000000000000AB", "thumb");
+  });
+
   it("AC-3-7 画像は画面の幅に収まる大きさで表示する（item-image の class）", () => {
     render(<ItemCard item={image} now={NOW} />);
     expect(screen.getByRole("img", { name: "画像" }).classList.contains("item-image")).toBe(true);

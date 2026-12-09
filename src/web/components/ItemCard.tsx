@@ -37,6 +37,8 @@ type Props = ItemActions & {
   loadMarkdown?: MarkdownLoader;
   /** ブラウザが画像のコピーに対応しているか。対応していなければ保存のリンクを出す（AC-4-3）。 */
   canCopyImage?: boolean;
+  /** デスクトップでは、Bearer で取った画像を blob: の URL にして渡す（T-95）。 */
+  imageSrc?: ((id: string, version: "original" | "thumb") => Promise<string>) | undefined;
 };
 
 /** 1 つの項目。テキストは 5 行を超えたら折りたたみ、残り時間を出す（AC-2-7、AC-2-8、AC-6-5）。 */
@@ -45,6 +47,7 @@ export function ItemCard({
   now,
   disabled = false,
   canCopyImage = true,
+  imageSrc,
   onCopy,
   onEdit,
   onDelete,
@@ -65,6 +68,29 @@ export function ItemCard({
     [renderMarkdown, shown, item.kind],
   );
   const ratio = remainingRatio(item, now);
+
+  /**
+   * 画像の URL。デスクトップでは `<img>` が Authorization を送れないので、
+   * Bearer で取った画像を blob: の URL にする（T-95）。
+   */
+  const directSrc = imageUrl(item.id, "thumb");
+  const [loadedSrc, setLoadedSrc] = useState(directSrc);
+  useEffect(() => {
+    setLoadedSrc(directSrc);
+    if (item.kind !== "image" || imageSrc === undefined) return;
+    let alive = true;
+    let loaded: string | null = null;
+    imageSrc(item.id, "thumb")
+      .then((url) => {
+        loaded = url;
+        if (alive) setLoadedSrc(url);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+      if (loaded?.startsWith("blob:")) URL.revokeObjectURL(loaded);
+    };
+  }, [item.id, item.kind, directSrc, imageSrc]);
 
   /** テキストの項目を出したら Markdown の部品を読み込む。読み込めなければ元の文字のまま（AC-11-2、AC-10-4）。 */
   useEffect(() => {
@@ -204,7 +230,7 @@ export function ItemCard({
           {shown}
         </div>
       ) : (
-        <img class="item-image" src={imageUrl(item.id, "thumb")} alt="画像" loading="lazy" />
+        <img class="item-image" src={loadedSrc} alt="画像" loading="lazy" />
       )}
       <div class="item-footer">
         <span class="remaining">

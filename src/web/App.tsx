@@ -17,7 +17,7 @@ import { messageFor } from "./messages";
 import { loadSlot, saveSlot } from "./slots";
 import { Sync } from "./sync";
 import { useNow } from "./use-now";
-import { useSync } from "./use-sync";
+import { useSync, type Visibility } from "./use-sync";
 
 type Clipboard = { writeText(text: string): Promise<void> };
 
@@ -34,6 +34,10 @@ export type AppProps = {
   account?: Account;
   /** ログインが切れたとき（Gate がログイン画面に戻す）。 */
   onUnauthorized?: () => void;
+  /** 窓の表示と非表示の知らせ（デスクトップ。T-95）。 */
+  visibility?: Visibility | undefined;
+  /** デスクトップで、Bearer で取った画像を blob: の URL にする（T-95）。 */
+  imageSrc?: ((id: string, version: "original" | "thumb") => Promise<string>) | undefined;
 };
 
 /** このブラウザが PNG の画像をクリップボードに入れられるなら、その方法を返す。 */
@@ -62,6 +66,8 @@ export function App({
   imageClipboard: givenImageClipboard,
   onUnauthorized,
   account = browserAccount,
+  visibility,
+  imageSrc,
 }: AppProps) {
   const [view, setView] = useState<"board" | "settings">("board");
   const [imageClipboard] = useState(() =>
@@ -73,7 +79,7 @@ export function App({
   useState(() => {
     sync.onUnauthorized = () => unauthorizedRef.current?.();
   });
-  const state = useSync(sync);
+  const state = useSync(sync, visibility);
   const [slot, setSlot] = useState(() => loadSlot(localStorage));
   const [enterMode, setEnterMode] = useState(() => loadEnterMode(localStorage));
   const now = useNow();
@@ -330,6 +336,7 @@ export function App({
         onDelete={remove}
         onSave={(item) => void save(item)}
         canCopyImage={imageClipboard !== null}
+        imageSrc={imageSrc}
       />
       {undo ? (
         <p class="undo" role="status">

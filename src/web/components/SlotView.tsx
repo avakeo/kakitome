@@ -9,6 +9,7 @@ type Props = ItemActions & {
   now: number;
   disabled?: boolean;
   canCopyImage?: boolean;
+  imageSrc?: ((id: string, version: "original" | "thumb") => Promise<string>) | undefined;
 };
 
 /** そのスロットの、寿命の残っている項目を新しい順に並べる。 */
