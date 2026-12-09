@@ -30,7 +30,7 @@
 | 部品 | 使うもの | 役割 |
 |---|---|---|
 | 画面 | Preact、Vite、TypeScript、vite-plugin-pwa | 7 つのスロット、項目の追加・コピー・編集・削除、設定。縮小版の作成とメタデータの除去もここで行う |
-| Markdown | marked、DOMPurify | Markdown 表示のボタンを押したときだけ読み込む（AC-10-4） |
+| Markdown | marked、DOMPurify | 最初の読み込みに含めず、テキストの項目を表示するときに読み込む（AC-10-4） |
 | API | Cloudflare Worker + Hono | 認証、入力の検証、Durable Object と R2 への振り分け |
 | 保存と同期 | Durable Object 1 個（SQLite） | 使うのは 1 人なので、データはすべて 1 個に入れる。1 個の Durable Object は 1 件ずつ順に処理するので、同時の書き込みでおかしくならない |
 | 画像 | R2 | 元の版と縮小版を置く。公開 URL は作らず、Worker を通してだけ取得する |
