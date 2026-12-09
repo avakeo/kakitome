@@ -2,7 +2,7 @@
  * 入力の検証（spec.md AC-2-3、AC-2-4、AC-12-4）。
  * 画面とサーバーの両方で同じ関数を使う。サーバーの判断が最終で、画面の判断は早く知らせるためのもの。
  */
-import type { Lifetime } from "./lifetime";
+import { LIFETIME_CHOICES, type Lifetime } from "./lifetime";
 
 export const KIB = 1024;
 export const MIB = 1024 * KIB;
@@ -12,7 +12,7 @@ export const TEXT_LIMIT_RANGE = { min: KIB, max: 4 * MIB } as const;
 /** 画像の上限として設定できる範囲。最大値の理由は design.md 1 章（Worker が受け取れる 100MB）。 */
 export const IMAGE_LIMIT_RANGE = { min: MIB, max: 90 * MIB } as const;
 
-const LIFETIMES: readonly Lifetime[] = ["10m", "1h", "24h", "once"];
+const LIFETIMES: readonly Lifetime[] = LIFETIME_CHOICES.map(([value]) => value);
 
 export type Settings = {
   textLimitBytes: number;

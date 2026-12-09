@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS, KIB, MIB, TEXT_LIMIT_RANGE } from "../domain/validati
 import { boardAt, newId, T0, unwrap } from "./test-helpers";
 
 describe("設定（T-23）", () => {
-  it("AC-12-1 何も保存していなければ、初期値（テキスト 1MB、画像 15MB、寿命 24 時間）を返す", async () => {
+  it("AC-12-1 何も保存していなければ、初期値（テキスト 1MB、画像 15MB、寿命 1 日）を返す", async () => {
     const board = await boardAt("settings-default", T0);
     expect(await board.getSettings()).toEqual(DEFAULT_SETTINGS);
   });

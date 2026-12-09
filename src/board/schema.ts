@@ -79,7 +79,38 @@ const MIGRATIONS: readonly string[] = [
     value TEXT NOT NULL
   );
   `,
+  // 2: 寿命に 3d、7d、30d、forever を足す（T-79）。SQLite は CHECK を変えられないので、表を作り直す
+  `
+  CREATE TABLE items_v2 (
+    id TEXT PRIMARY KEY,
+    slot INTEGER NOT NULL CHECK (slot BETWEEN 0 AND 6),
+    kind TEXT NOT NULL CHECK (kind IN ('text', 'image')),
+    body TEXT,
+    image_mime TEXT,
+    image_bytes INTEGER,
+    encryption TEXT NOT NULL DEFAULT 'none',
+    lifetime TEXT NOT NULL
+      CHECK (lifetime IN ('10m', '1h', '24h', '3d', '7d', '30d', 'forever', 'once')),
+    expires_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    seq INTEGER NOT NULL
+  );
+  INSERT INTO items_v2 (id, slot, kind, body, image_mime, image_bytes, encryption, lifetime,
+    expires_at, created_at, updated_at, deleted_at, seq)
+  SELECT id, slot, kind, body, image_mime, image_bytes, encryption, lifetime,
+    expires_at, created_at, updated_at, deleted_at, seq
+  FROM items;
+  DROP TABLE items;
+  ALTER TABLE items_v2 RENAME TO items;
+  CREATE INDEX items_seq ON items (seq);
+  CREATE INDEX items_expires_at ON items (expires_at);
+  `,
 ];
+
+/** スキーマの版の数（テストで使う）。 */
+export const MIGRATION_COUNT = MIGRATIONS.length;
 
 /** まだ当てていない版だけを、版ごとに 1 つのトランザクションで当てる。 */
 export function migrate(storage: DurableObjectStorage, now: number = Date.now()): void {

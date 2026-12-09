@@ -101,4 +101,29 @@ describe("アラームによる片付け（T-24）", () => {
     await runDurableObjectAlarm(board);
     expect(await alarmAt(board)).toBeNull();
   });
+
+  it("AC-6-2 無期限の項目は、アラームの時刻に数えず、片付けでも消さない", async () => {
+    const board = await boardAt("sweep-forever", T0);
+    const kept = unwrap(
+      await board.addText({ id: newId(T0), slot: 0, body: "ずっと", lifetime: "forever" }),
+    );
+    expect(await alarmAt(board)).toBeNull();
+
+    await board.addText({ id: newId(T0), slot: 0, body: "すぐ", lifetime: "10m" });
+    expect(await alarmAt(board)).toBe(T0 + 10 * MINUTE);
+    await setNow(board, T0 + 365 * 24 * HOUR);
+    await runDurableObjectAlarm(board);
+    expect(await rawRow(board, kept.id)).toEqual({ body: "ずっと", deleted_at: null });
+  });
+
+  it("AC-6-1 3 日、1 週間、1 か月の項目も置ける", async () => {
+    const board = await boardAt("sweep-days", T0);
+    for (const lifetime of ["3d", "7d", "30d"] as const) {
+      const added = unwrap(
+        await board.addText({ id: newId(T0), slot: 0, body: lifetime, lifetime }),
+      );
+      expect(added.lifetime).toBe(lifetime);
+    }
+    expect(await alarmAt(board)).toBe(T0 + 3 * 24 * HOUR);
+  });
 });

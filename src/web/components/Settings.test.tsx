@@ -22,7 +22,7 @@ function show(account = fakeAccount()) {
 }
 
 describe("設定の画面：上限と既定の寿命（T-73）", () => {
-  it("AC-12-1 いまの値（初期値はテキスト 1MB、画像 15MB、24 時間）を出し、変えて保存できる", async () => {
+  it("AC-12-1 いまの値（初期値はテキスト 1MB、画像 15MB、1 日）を出し、変えて保存できる", async () => {
     const { account } = show();
     const text = (await screen.findByLabelText("テキストの上限（KB）")) as HTMLInputElement;
     const image = screen.getByLabelText("画像の上限（MB）") as HTMLInputElement;

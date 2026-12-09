@@ -2,6 +2,8 @@
  * 寿命が来た項目と墓石の片付け（design.md 5 章）。Board のアラームから呼ぶ。
  * アラームは 1 個の Durable Object に 1 つだけなので、片付けのたびに次の時刻を計算し直す。
  */
+
+import { NEVER } from "../domain/lifetime";
 import { nextSeq, RESTORE_WINDOW_MS } from "./items";
 
 /** 墓石を残す時間。端末がこの間に一度も同期しなければ、次は reset で全部を取り直す。 */
@@ -82,7 +84,7 @@ export function nextWakeAt(sql: SqlStorage): number | null {
   const row = sql
     .exec<{ at: number | null }>(
       `SELECT MIN(at) AS at FROM (
-         SELECT MIN(expires_at) AS at FROM items WHERE deleted_at IS NULL
+         SELECT MIN(expires_at) AS at FROM items WHERE deleted_at IS NULL AND expires_at < ${NEVER}
          UNION ALL
          SELECT MIN(deleted_at) + ? FROM items WHERE deleted_at IS NOT NULL AND body IS NOT NULL
          UNION ALL

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import type { Lifetime } from "../../domain/lifetime";
+import { LIFETIME_CHOICES, type Lifetime } from "../../domain/lifetime";
 import {
   IMAGE_LIMIT_RANGE,
   KIB,
@@ -24,12 +24,7 @@ type Props = {
   onEnterModeChange: (mode: EnterMode) => void;
 };
 
-const LIFETIMES: readonly [Lifetime, string][] = [
-  ["10m", "10 分"],
-  ["1h", "1 時間"],
-  ["24h", "24 時間"],
-  ["once", "1 回コピーで消える"],
-];
+const LIFETIMES = LIFETIME_CHOICES;
 
 /** 範囲の外の値を入れたときの文言（AC-12-4）。 */
 function rangeMessage(error: SettingsError): string {

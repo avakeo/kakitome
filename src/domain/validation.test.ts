@@ -50,7 +50,7 @@ describe("テキストの検証（AC-2-3、AC-2-4）", () => {
 });
 
 describe("設定の検証（AC-12-4）", () => {
-  it("AC-12-4 初期値は、テキスト 1MB、画像 15MB、寿命 24 時間で、範囲に収まっている", () => {
+  it("AC-12-4 初期値は、テキスト 1MB、画像 15MB、寿命 1 日で、範囲に収まっている", () => {
     expect(DEFAULT_SETTINGS).toEqual({
       textLimitBytes: MIB,
       imageLimitBytes: 15 * MIB,
@@ -92,11 +92,11 @@ describe("設定の検証（AC-12-4）", () => {
     expect(validateSettings(null).ok).toBe(false);
   });
 
-  it("AC-12-4 既定の寿命は 4 つのどれかだけを受け付ける", () => {
-    for (const lifetime of ["10m", "1h", "24h", "once"]) {
+  it("AC-12-4 既定の寿命は AC-6-1 の寿命のどれかだけを受け付ける", () => {
+    for (const lifetime of ["10m", "1h", "24h", "3d", "7d", "30d", "forever", "once"]) {
       expect(validateSettings({ ...DEFAULT_SETTINGS, defaultLifetime: lifetime }).ok).toBe(true);
     }
-    const bad = validateSettings({ ...DEFAULT_SETTINGS, defaultLifetime: "7d" });
+    const bad = validateSettings({ ...DEFAULT_SETTINGS, defaultLifetime: "2w" });
     expect(bad).toEqual({ ok: false, errors: [{ field: "defaultLifetime" }] });
   });
 

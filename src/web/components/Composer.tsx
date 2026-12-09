@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import type { Lifetime } from "../../domain/lifetime";
+import { LIFETIME_CHOICES, type Lifetime } from "../../domain/lifetime";
 import { isBlank } from "../../domain/validation";
 import { type EnterMode, isSubmitKey } from "../enter-mode";
 
@@ -20,10 +20,7 @@ export const IMAGE_ACCEPT = "image/png,image/jpeg,image/gif,image/webp";
 
 const LIFETIME_OPTIONS: readonly [Lifetime | "", string][] = [
   ["", "既定の寿命"],
-  ["10m", "10 分"],
-  ["1h", "1 時間"],
-  ["24h", "24 時間"],
-  ["once", "1 回コピーで消える"],
+  ...LIFETIME_CHOICES,
 ];
 
 /** テキストの入力欄と追加ボタン（AC-2-1〜AC-2-5、AC-6-1）。 */
