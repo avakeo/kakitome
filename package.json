@@ -6,6 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:desktop": "vite build --mode desktop",
+    "desktop:dev": "pnpm run build:desktop && pnpm --dir apps/desktop exec tauri dev",
+    "desktop:test": "cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml",
+    "desktop:lint": "cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings",
     "lint": "biome check .",
     "format": "biome format --write .",
     "typecheck": "wrangler types >/dev/null && tsc -p tsconfig.web.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.node.json",
@@ -30,6 +34,7 @@
     "@cloudflare/vitest-plugin": "1.9.0",
     "@playwright/test": "1.65.1",
     "@preact/preset-vite": "2.10.6",
+    "@tauri-apps/cli": "2.12.6",
     "@testing-library/preact": "3.2.6",
     "@types/node": "24.19.2",
     "happy-dom": "21.0.4",

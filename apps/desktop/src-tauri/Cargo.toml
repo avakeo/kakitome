@@ -1,0 +1,26 @@
+[package]
+name = "kakitome-desktop"
+version = "0.1.0"
+description = "kakitome desktop app"
+edition = "2021"
+rust-version = "1.94"
+
+[lib]
+name = "kakitome_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "=2.7.6", features = [] }
+
+[dependencies]
+tauri = { version = "=2.12.7", features = [] }
+# 公開から 2 週間以上たった版を使う（2026-12-09 に選んだ）
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = "=1.0.154"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

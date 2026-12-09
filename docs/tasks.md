@@ -187,3 +187,4 @@
 - 2026-12-08（T-80）：ローカルの開発サーバー（miniflare）は WebSocket を中継していて、Worker が接続を切ってから画面が切れたと分かるまで 10〜20 秒かかる。E2E の AC-13-2 は 30 秒まで待つ。Worker がすぐ切ることは src/server/ws-notify.test.ts で確かめている。本番で「すぐ切れる」かは T-81 で手で確かめる
 - 2026-12-08（T-80）：ItemCard.tsx の `biome-ignore` に、Biome が「使われていない抑制」の警告を出す（T-71 から）。check は通る
 - 2026-12-09（T-81）：workers.dev で公開するので、design.md 7 章の Rate Limiting のルール（ドメインにかける WAF のルール）を使えない。失敗の数は全体で 1 つなので、他人が失敗を続けると、持ち主も新しい端末でログインできない時間が続く。Worker の Rate Limiting の API（wrangler.jsonc の `ratelimits`）で `/api/auth/*` を IP ごとに絞る作業を足すかを決める
+- 2026-12-09（T-90）：design.md 14 章の CSP は `style-src 'self'` だが、画面は Dots.tsx と ItemCard.tsx でインラインの style 属性（色と `--remaining`）を使っている。CSP 3 では style 属性も `style-src` で止められるため、アプリの窓では色や残り時間の表示が崩れるおそれがある。T-97 で CSP を確かめるときに、nonce か hash を足すか、style 属性を使わない形にする
