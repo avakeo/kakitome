@@ -21,6 +21,13 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
 
 /**
+ * アプリ（Rust）が直接呼ぶトークンの API。ブラウザではないので Origin が付かない。
+ * Cookie を使わず、本文の認可コードと PKCE の検証値、またはリフレッシュトークンで確かめるので、
+ * CSRF の Origin の確認は要らない（design.md 14 章）。
+ */
+const APP_TOKEN_PATHS = new Set(["/api/app/token", "/api/app/refresh"]);
+
+/**
  * 書き込みの API は、Origin が自分のオリジンのときだけ受け付ける（CSRF。AC-8-2）。
  * Bearer のリクエストにはブラウザの資格情報がないので、Origin は確かめない（T-92）。
  * 本文は JSON かマルチパート（画像）だけにする。
@@ -28,7 +35,8 @@ const BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
 export const checkOrigin: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (SAFE_METHODS.has(c.req.method)) return next();
   const origin = c.req.header("origin");
-  if (c.req.header("authorization") === undefined && !isAllowedOrigin(c.env, origin)) {
+  const skipOrigin = c.req.header("authorization") !== undefined || APP_TOKEN_PATHS.has(c.req.path);
+  if (!skipOrigin && !isAllowedOrigin(c.env, origin)) {
     return problem(c, 403, "このオリジンからの書き込みは受け付けません");
   }
   // 本文があるときだけ、種類を確かめる（本文のない POST は中身を見ない）

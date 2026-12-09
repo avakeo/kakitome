@@ -481,6 +481,7 @@ ADR-8、ADR-9 で決めた形。受け入れ条件は spec.md の F14。ここ�
 
 - これまでの API は、Cookie か `Authorization: Bearer` のどちらかで確かめる
 - Bearer のリクエストには、ブラウザが勝手に付ける資格情報がないので、CSRF の Origin の確認はしない。代わりに CORS で、アプリのオリジン（mac は `tauri://localhost`、Windows は `http://tauri.localhost`）だけに `Authorization` ヘッダーを許す。資格情報付きの CORS（`Access-Control-Allow-Credentials`）は許さない
+- トークンの API（`/api/app/token` と `/api/app/refresh`）は、アプリ（Rust）が直接呼ぶので Origin が付かない。Cookie を使わず、本文の認可コードと PKCE の検証値、またはリフレッシュトークンで確かめるので、Origin の確認はしない。ほかの書き込みの API は、これまでどおり Origin を確かめる
 - WebSocket は、チケットで確かめるときもアプリのオリジンだけを受け付ける
 
 ### 窓を閉じているとき

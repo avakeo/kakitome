@@ -191,6 +191,37 @@ describe("アプリのログイン（T-91）", () => {
   });
 });
 
+/** アプリ（Rust）からのリクエスト。ブラウザではないので Origin を付けない。 */
+function postFromApp(path: string, body: unknown) {
+  return exports.default.fetch(`${ORIGIN}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+describe("アプリからのトークンの API（修正5）", () => {
+  it("AC-14-7 Origin のないアプリからでも、認可コードをトークンに換えて、作り直せる", async () => {
+    const { authenticator } = await registerFirstPasskey("app-no-origin");
+    const { code, verifier } = await authorize(authenticator);
+
+    const tokenRes = await postFromApp("/api/app/token", { code, codeVerifier: verifier });
+    expect(tokenRes.status).toBe(200);
+    const tokens = await tokenRes.json<Tokens>();
+    const refreshRes = await postFromApp("/api/app/refresh", {
+      refreshToken: tokens.refreshToken,
+    });
+    expect(refreshRes.status).toBe(200);
+  });
+
+  it("AC-8-2 Origin を確かめないのはトークンの 2 つだけで、ほかの書き込みは Origin がないと断る", async () => {
+    expect((await postFromApp("/api/app/authorize/options", {})).status).toBe(403);
+    expect((await postFromApp("/api/app/authorize/verify", {})).status).toBe(403);
+    expect((await postFromApp("/api/app/tokenx", {})).status).toBe(403);
+    expect((await postFromApp("/api/items", {})).status).toBe(403);
+  });
+});
+
 describe("アプリのログインの入力（T-91）", () => {
   it("AC-14-8 アプリのログインでは、端末の名前をサーバーが決める", async () => {
     const registered = await loginForTest("app-label-windows", "windows");
