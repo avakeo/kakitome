@@ -3,7 +3,7 @@ import type { ItemView } from "../../domain/changes";
 import { remainingLabel } from "../../domain/lifetime";
 import { imageUrl } from "../api";
 import type { AddResult } from "./Composer";
-import { CopyIcon, DeleteIcon, SaveIcon } from "./icons";
+import { CopyIcon, DeleteIcon, EditIcon, SaveIcon } from "./icons";
 
 /** これより多い行は折りたたむ（AC-2-7）。 */
 export const COLLAPSE_LINES = 5;
@@ -154,6 +154,18 @@ export function ItemCard({
             <CopyIcon />
           </button>
         )}
+        {item.kind === "text" && onEdit ? (
+          <button
+            type="button"
+            class="icon-button"
+            aria-label="編集"
+            title="編集"
+            onClick={startEdit}
+            disabled={disabled}
+          >
+            <EditIcon />
+          </button>
+        ) : null}
         {onDelete ? (
           <button
             type="button"
@@ -195,11 +207,6 @@ export function ItemCard({
         {collapsible && markdown === null ? (
           <button type="button" class="link" onClick={() => setOpen(!open)}>
             {open ? "閉じる" : "全文を見る"}
-          </button>
-        ) : null}
-        {item.kind === "text" && onEdit ? (
-          <button type="button" onClick={startEdit} disabled={disabled}>
-            編集
           </button>
         ) : null}
       </div>

@@ -331,6 +331,24 @@ describe("コピーと削除のボタンの置き場所（2026-12-09）", () => 
     expect(styles).toMatch(/\.item-actions\s*\{[^}]*position:\s*absolute[^}]*top:[^}]*right:/);
   });
 
+  it("編集も、右上のアイコンのボタンにする（コピー、編集、削除の順）", () => {
+    render(
+      <ItemCard
+        item={textItem()}
+        now={NOW}
+        onCopy={vi.fn()}
+        onEdit={vi.fn(async (): Promise<AddResult> => ({ ok: true }))}
+        onDelete={vi.fn()}
+      />,
+    );
+    const actions = screen.getByRole("group", { name: "項目の操作" });
+    const names = [...actions.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
+    expect(names).toEqual(["コピー", "編集", "削除"]);
+    const edit = screen.getByRole("button", { name: "編集" });
+    expect(edit.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    expect(document.querySelector(".item-footer")?.textContent).not.toMatch(/編集/);
+  });
+
   it("AC-4-3 画像のコピーに対応していないときは、右上に保存のアイコンを出す", () => {
     render(<ItemCard item={image} now={NOW} canCopyImage={false} onSave={vi.fn()} />);
     const actions = screen.getByRole("group", { name: "項目の操作" });
