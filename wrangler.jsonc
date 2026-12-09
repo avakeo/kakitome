@@ -20,5 +20,20 @@
   },
   // 画像の元の版と縮小版。公開しない（Worker を通してだけ取得する）
   "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "kakitome-images" }],
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Board"] }]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Board"] }],
+  // 本番（workers.dev）。pnpm run deploy は CLOUDFLARE_ENV=production でビルドする。
+  // vars、durable_objects、r2_buckets は env に引き継がれないので、ここにも書く
+  "env": {
+    "production": {
+      "name": "kakitome",
+      "vars": {
+        "RP_ID": "kakitome.SUBDOMAIN.workers.dev",
+        "ORIGINS": "https://kakitome.SUBDOMAIN.workers.dev"
+      },
+      "durable_objects": {
+        "bindings": [{ "name": "BOARD", "class_name": "Board" }]
+      },
+      "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "kakitome-images" }]
+    }
+  }
 }

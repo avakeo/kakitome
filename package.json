@@ -12,7 +12,7 @@
     "test": "vitest run",
     "check": "biome ci . && pnpm run typecheck && vitest run",
     "types": "wrangler types",
-    "deploy": "vite build && wrangler deploy",
+    "deploy": "node scripts/check-deploy-config.ts && CLOUDFLARE_ENV=production vite build && wrangler deploy",
     "size": "node scripts/check-bundle-size.ts",
     "e2e": "playwright test"
   },
