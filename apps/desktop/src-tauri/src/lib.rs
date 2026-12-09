@@ -1,3 +1,5 @@
+pub mod auth;
+
 /// デスクトップアプリを起動する。トレイ、ショートカットキー、自動起動は T-96 で足す。
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
