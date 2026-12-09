@@ -54,6 +54,20 @@ export function isExpired(expiresAt: number, now: number): boolean {
   return now >= expiresAt;
 }
 
+/**
+ * 寿命のうち残っている割合（0〜1。AC-6-7）。無期限と 1 回コピーで消える項目は出さないので null。
+ * 寿命の長さは、最後に追加または書き換えた時刻から消える時刻まで（AC-6-3）。
+ */
+export function remainingRatio(
+  item: { lifetime: Lifetime; updatedAt: number; expiresAt: number },
+  now: number,
+): number | null {
+  if (item.lifetime === "forever" || item.lifetime === "once") return null;
+  const total = item.expiresAt - item.updatedAt;
+  if (total <= 0) return 0;
+  return Math.min(1, Math.max(0, (item.expiresAt - now) / total));
+}
+
 /** 一覧に出す残り時間の目安（AC-6-5）。日、時間、分は切り捨てる。 */
 export function remainingLabel(
   item: { lifetime: Lifetime; expiresAt: number },

@@ -5,6 +5,7 @@ import {
   LIFETIME_CHOICES,
   NEVER,
   remainingLabel,
+  remainingRatio,
   resolveLifetime,
 } from "./lifetime";
 
@@ -113,5 +114,21 @@ describe("寿命の選択肢（AC-6-1）", () => {
       "無期限",
       "1 回コピーで消える",
     ]);
+  });
+});
+
+describe("寿命の残りの割合（AC-6-7）", () => {
+  it("AC-6-7 最後に追加または書き換えてからの時間で、寿命の残りの割合を出す", () => {
+    const item = { lifetime: "1h" as const, updatedAt: T0, expiresAt: T0 + HOUR };
+    expect(remainingRatio(item, T0)).toBe(1);
+    expect(remainingRatio(item, T0 + 15 * MINUTE)).toBe(0.75);
+    expect(remainingRatio(item, T0 + 2 * HOUR)).toBe(0);
+  });
+
+  it("AC-6-7 無期限と 1 回コピーで消える項目には、割合を出さない", () => {
+    expect(remainingRatio({ lifetime: "forever", updatedAt: T0, expiresAt: NEVER }, T0)).toBeNull();
+    expect(
+      remainingRatio({ lifetime: "once", updatedAt: T0, expiresAt: T0 + 24 * HOUR }, T0),
+    ).toBeNull();
   });
 });

@@ -19,6 +19,7 @@ purify.addHook("afterSanitizeAttributes", (node) => {
 });
 
 export function renderMarkdown(text: string): string {
-  const html = marked.parse(text, { gfm: true, async: false });
+  // breaks: GitHub のコメントと同じく、1 つの改行もそのまま改行として出す（メモは 1 行ずつ書くことが多いため）
+  const html = marked.parse(text, { gfm: true, breaks: true, async: false });
   return purify.sanitize(html, { ADD_ATTR: ["target"] });
 }

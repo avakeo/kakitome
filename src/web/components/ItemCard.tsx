@@ -1,6 +1,6 @@
-import { useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import type { ItemView } from "../../domain/changes";
-import { remainingLabel } from "../../domain/lifetime";
+import { remainingLabel, remainingRatio } from "../../domain/lifetime";
 import { imageUrl } from "../api";
 import type { AddResult } from "./Composer";
 import { CopyIcon, DeleteIcon, EditIcon, SaveIcon } from "./icons";
@@ -51,7 +51,7 @@ export function ItemCard({
   onSave,
   loadMarkdown = defaultLoadMarkdown,
 }: Props) {
-  const [markdown, setMarkdown] = useState<string | null>(null);
+  const [renderMarkdown, setRenderMarkdown] = useState<((text: string) => string) | null>(null);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -60,6 +60,25 @@ export function ItemCard({
   const lines = text.split("\n");
   const collapsible = item.kind === "text" && lines.length > COLLAPSE_LINES;
   const shown = collapsible && !open ? lines.slice(0, COLLAPSE_LINES).join("\n") : text;
+  const markdown = useMemo(
+    () => (renderMarkdown && item.kind === "text" ? renderMarkdown(shown) : null),
+    [renderMarkdown, shown, item.kind],
+  );
+  const ratio = remainingRatio(item, now);
+
+  /** テキストの項目を出したら Markdown の部品を読み込む。読み込めなければ元の文字のまま（AC-11-2、AC-10-4）。 */
+  useEffect(() => {
+    if (item.kind !== "text") return;
+    let alive = true;
+    loadMarkdown()
+      .then((module) => {
+        if (alive) setRenderMarkdown(() => module.renderMarkdown);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [item.kind, loadMarkdown]);
 
   const startEdit = () => {
     setDraft(text);
@@ -77,16 +96,6 @@ export function ItemCard({
     setSaving(false);
     if (result.ok) cancelEdit();
     else setError(result.message);
-  };
-
-  /** 元の文字と Markdown 表示を切り替える。最初に押したときに部品を読み込む（AC-11-2、AC-10-4）。 */
-  const toggleMarkdown = async () => {
-    if (markdown !== null) {
-      setMarkdown(null);
-      return;
-    }
-    const { renderMarkdown } = await loadMarkdown();
-    setMarkdown(renderMarkdown(text));
   };
 
   /** カードのボタン以外のところを押したら、コピー（または保存）する（AC-4-4）。 */
@@ -181,7 +190,7 @@ export function ItemCard({
       </fieldset>
       {item.kind === "text" && markdown !== null ? (
         <div
-          class="item-markdown"
+          class={collapsible && !open ? "item-markdown collapsed" : "item-markdown"}
           data-testid="item-markdown"
           // DOMPurify を通した HTML。dangerouslySetInnerHTML を使うのはここだけ（design.md 9 章）
           // biome-ignore lint/security/noDangerouslySetInnerHtml: renderMarkdown で無害にしてある
@@ -198,13 +207,18 @@ export function ItemCard({
         <img class="item-image" src={imageUrl(item.id, "thumb")} alt="画像" loading="lazy" />
       )}
       <div class="item-footer">
-        <span class="remaining">{remainingLabel(item, now)}</span>
-        {item.kind === "text" ? (
-          <button type="button" class="link" onClick={() => void toggleMarkdown()}>
-            {markdown === null ? "Markdown で表示" : "元の文字で表示"}
-          </button>
-        ) : null}
-        {collapsible && markdown === null ? (
+        <span class="remaining">
+          {ratio === null ? null : (
+            <span
+              class="remaining-pie"
+              data-testid="remaining-pie"
+              aria-hidden="true"
+              style={{ "--remaining": String(ratio) }}
+            />
+          )}
+          {remainingLabel(item, now)}
+        </span>
+        {collapsible ? (
           <button type="button" class="link" onClick={() => setOpen(!open)}>
             {open ? "閉じる" : "全文を見る"}
           </button>

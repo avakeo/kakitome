@@ -170,39 +170,73 @@ describe("画像のコピーと保存（T-70）", () => {
   });
 });
 
-describe("Markdown 表示の切り替え（T-71）", () => {
+describe("Markdown 表示（T-71、T-84）", () => {
   const loader = () =>
     vi.fn(async () => ({ renderMarkdown: (text: string) => `<strong>${text}</strong>` }));
 
-  it("AC-11-2 最初は元の文字で出し、ボタンで Markdown 表示と切り替える", async () => {
-    const load = loader();
-    render(<ItemCard item={textItem({ body: "**太字**" })} now={NOW} loadMarkdown={load} />);
-    expect(screen.getByTestId("item-body").textContent).toBe("**太字**");
-
-    fireEvent.click(screen.getByRole("button", { name: "Markdown で表示" }));
+  it("AC-11-2 テキストは最初から Markdown で表示し、元の文字に切り替えるボタンは置かない", async () => {
+    render(<ItemCard item={textItem({ body: "**太字**" })} now={NOW} loadMarkdown={loader()} />);
     expect(await screen.findByTestId("item-markdown")).toBeTruthy();
     expect(screen.getByTestId("item-markdown").querySelector("strong")).toBeTruthy();
+    expect(screen.queryByTestId("item-body")).toBeNull();
+    expect(screen.queryByRole("button", { name: "元の文字で表示" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Markdown で表示" })).toBeNull();
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: "元の文字で表示" }));
+  it("AC-11-2 部品を読み込むまでは、元の文字で表示する", () => {
+    const pending = vi.fn(() => new Promise<never>(() => {}));
+    render(<ItemCard item={textItem({ body: "**太字**" })} now={NOW} loadMarkdown={pending} />);
     expect(screen.getByTestId("item-body").textContent).toBe("**太字**");
   });
 
-  it("AC-10-4 Markdown の部品は、ボタンを押すまで読み込まない", async () => {
-    const load = loader();
-    render(<ItemCard item={textItem({ body: "# 見出し" })} now={NOW} loadMarkdown={load} />);
-    expect(load).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Markdown で表示" }));
-    await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+  it("AC-11-2 Markdown 表示でも、5 行を超えたら折りたたみ、押すと全文を出す", async () => {
+    render(<ItemCard item={textItem({ body: long })} now={NOW} loadMarkdown={loader()} />);
+    const markdown = await screen.findByTestId("item-markdown");
+    expect(markdown.textContent).toBe(long.split("\n").slice(0, 5).join("\n"));
+    fireEvent.click(screen.getByRole("button", { name: "全文を見る" }));
+    expect(screen.getByTestId("item-markdown").textContent).toBe(long);
+  });
+
+  it("AC-10-4 Markdown の部品は、テキストの項目を表示するときに読み込み、画像の項目では読み込まない", async () => {
+    const forText = loader();
+    render(<ItemCard item={textItem({ body: "# 見出し" })} now={NOW} loadMarkdown={forText} />);
+    await waitFor(() => expect(forText).toHaveBeenCalledTimes(1));
+
+    const forImage = loader();
+    const image = textItem({ kind: "image", body: null, imageMime: "image/png", imageBytes: 10 });
+    render(<ItemCard item={image} now={NOW} loadMarkdown={forImage} />);
+    expect(forImage).not.toHaveBeenCalled();
   });
 
   it("AC-11-3 Markdown 表示でも、コピーボタンは元の文字をコピーする", async () => {
     const onCopy = vi.fn();
     const item = textItem({ body: "**太字**" });
     render(<ItemCard item={item} now={NOW} loadMarkdown={loader()} onCopy={onCopy} />);
-    fireEvent.click(screen.getByRole("button", { name: "Markdown で表示" }));
     await screen.findByTestId("item-markdown");
     fireEvent.click(screen.getByRole("button", { name: "コピー" }));
     expect(onCopy).toHaveBeenCalledWith(item);
+  });
+});
+
+describe("残り時間の円グラフ（T-84）", () => {
+  it("AC-6-7 残り時間の横に、寿命の残りの割合を円グラフで出す", () => {
+    const item = textItem({
+      lifetime: "1h",
+      updatedAt: NOW - 15 * MINUTE,
+      expiresAt: NOW + 45 * MINUTE,
+    });
+    render(<ItemCard item={item} now={NOW} />);
+    const pie = screen.getByTestId("remaining-pie");
+    expect(pie.style.getPropertyValue("--remaining")).toBe("0.75");
+    expect(pie.closest(".item-footer")?.textContent).toContain("あと 45 分");
+  });
+
+  it("AC-6-7 無期限と 1 回コピーで消える項目には、円グラフを出さない", () => {
+    for (const lifetime of ["forever", "once"] as const) {
+      const { unmount } = render(<ItemCard item={textItem({ lifetime })} now={NOW} />);
+      expect(screen.queryByTestId("remaining-pie")).toBeNull();
+      unmount();
+    }
   });
 });
 
@@ -263,7 +297,6 @@ describe("カードを押してコピーする（T-75）", () => {
         loadMarkdown={loadMarkdown}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Markdown で表示" }));
     const link = await screen.findByRole("link", { name: "リンク" });
     link.addEventListener("click", (event) => event.preventDefault());
     fireEvent.click(link);

@@ -158,7 +158,8 @@ h1 {
   white-space: pre-wrap;
 }
 
-.item-body.collapsed::after {
+.item-body.collapsed::after,
+.item-markdown.collapsed::after {
   content: "…";
   display: block;
   opacity: 0.6;
@@ -179,8 +180,20 @@ h1 {
 }
 
 .remaining {
-  margin-right: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
   opacity: 0.7;
+}
+
+/* 寿命の残りの割合（AC-6-7）。上から時計回りに、残っている分を塗る */
+.remaining-pie {
+  width: 0.9em;
+  height: 0.9em;
+  box-sizing: border-box;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  background: conic-gradient(currentColor calc(var(--remaining) * 1turn), transparent 0);
 }
 
 button.link {
@@ -261,6 +274,16 @@ button.link {
 
 .item-markdown {
   overflow-wrap: anywhere;
+  /* カードは元の文字のために改行をそのまま出す。Markdown の HTML の改行は詰める */
+  white-space: normal;
+}
+
+.item-markdown > :first-child {
+  margin-top: 0;
+}
+
+.item-markdown > :last-child {
+  margin-bottom: 0;
 }
 
 .item-markdown table {

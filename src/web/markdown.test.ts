@@ -69,4 +69,8 @@ describe("Markdown 表示（T-71）", () => {
     expect(view.querySelector("[onclick]")).toBeNull();
     expect(view.querySelector("b")?.textContent).toBe("太");
   });
+
+  it("AC-11-1 1 つの改行も、そのまま改行として出す", () => {
+    expect(renderMarkdown("1 行目\n2 行目")).toContain("<br>");
+  });
 });
