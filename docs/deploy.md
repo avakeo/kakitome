@@ -1,0 +1,102 @@
+# 公開の手順（T-81）
+
+kakitome を Cloudflare の workers.dev に公開する手順。アカウントと秘密の値は人だけが扱う。
+各手順の「する人」が「Claude」のものは、人が値を伝えれば Claude が行う。
+
+## 公開するアドレス
+
+`https://kakitome.avakeo.workers.dev`。サブドメイン（`avakeo`）は Cloudflare のアカウントごとに 1 つ決まっている（2026-12-09 に workers.dev にすると決めた）。
+
+パスキーはこのアドレス（RP ID）に結び付く。あとで自分のドメインに移すと、登録したパスキーは使えなくなり、新しい設定トークンで登録し直すことになる（項目は残る。AC-8-7）。
+
+## 前提
+
+- Cloudflare のアカウントがある
+- R2 を有効にしてある。R2 は無料の範囲で使えるが、有効にするときに支払い方法の登録を求められる
+- Durable Object（SQLite）は、無料のプランで使える
+
+## 手順
+
+### 1. Cloudflare にログインする（する人: 人）
+
+```bash
+pnpm exec wrangler login
+```
+
+ブラウザが開くので、Cloudflare のアカウントで許可する。
+
+### 2. workers.dev のサブドメインを確かめる（する人: 人）
+
+ダッシュボードの「Workers & Pages」を開き、右側に出ている「Subdomain」（`<サブドメイン>.workers.dev`）を見る。まだなければ、そこで作る。
+
+サブドメインは秘密の値ではないので、Claude に伝えてよい。
+
+### 3. 設定ファイルにサブドメインを入れる（する人: Claude）
+
+`wrangler.jsonc` の `env.production.vars` にある `SUBDOMAIN` を、手順 2 のサブドメインに書き換える（2026-12-09 に `avakeo` にした）。
+
+- 本番の設定は `env.production` に分けてあり、`pnpm run deploy` だけがこれを使う。ローカルの開発、テスト、E2E は今までどおり localhost で動く
+- `pnpm run deploy` は、最初に `scripts/check-deploy-config.ts` で `SUBDOMAIN` が残っていないかを確かめ、残っていれば止まる
+
+### 4. 画像を置く R2 のバケットを作る（する人: 人）
+
+```bash
+pnpm exec wrangler r2 bucket create kakitome-images
+```
+
+バケットは公開しない。画像は Worker を通してだけ返す（design.md 6 章）。
+
+### 5. 設定トークンを入れる（する人: 人）
+
+```bash
+openssl rand -base64 32
+```
+
+出てきた 44 文字を、パスワードマネージャーに保存する。続けて次を実行し、聞かれたらその値を貼り付ける。
+
+```bash
+pnpm exec wrangler secret put SETUP_TOKEN --env production
+```
+
+設定トークンは、Claude との会話やリポジトリに貼らない。
+
+### 6. 公開する（する人: 人）
+
+```bash
+pnpm run deploy
+```
+
+終わったら `https://kakitome.<サブドメイン>.workers.dev/api/health` を開き、200 が返ることを確かめる。
+
+### 7. 最初の登録をする（する人: 人）
+
+1. `https://kakitome.<サブドメイン>.workers.dev` を開き、「最初の登録」を押す
+2. 手順 5 の設定トークンを入れ、パスキーを登録する（Proton Pass に保存する）
+3. 回復コードが 10 個出るので、パスワードマネージャーに保存してから「書き留めました」を押す
+
+設定トークンは 1 回使うと、二度と使えない。
+
+### 8. 実機で確かめる（する人: 人）
+
+[review/manual-checks.md](review/manual-checks.md) の表に沿って 4 OS で確かめ、結果を書き込む。
+
+### 9. 大きなテキストの CPU 時間を測る（T-82）
+
+公開したあとで行う。1MB と 4MB のテキストを追加して取得し、ダッシュボードの Worker の CPU 時間を記録する。
+
+## workers.dev にしたことで変わること
+
+design.md 7 章では、ログインの API（`/api/auth/*`）に Cloudflare の Rate Limiting のルールをかけると決めていた。このルールは自分のドメインにしかかけられないので、workers.dev では使えない。
+
+- Durable Object の中の締め出し（5 回続けて失敗したら 15 分。AC-8-12）は、今までどおり働く
+- 失敗の数は全体で 1 つなので、他人が失敗を続けると、持ち主も新しい端末でログインできない時間が続く。ログイン済みの端末は使える
+- Worker の Rate Limiting の API（`ratelimits` の binding）なら workers.dev でも使える。足すかどうかは docs/tasks.md の「気づいたこと」に書いた
+
+## うまくいかないとき
+
+| 起きたこと | 確かめること |
+|---|---|
+| パスキーの登録やログインで失敗する | `env.production.vars` の `RP_ID` と `ORIGINS` が、開いているアドレスと同じか |
+| 「つながっていません」のまま、または追加や書き換えが断られる | `ORIGINS` が `https://kakitome.<サブドメイン>.workers.dev` か。WebSocket と書き込みのリクエストは、この値でオリジンを確かめる |
+| 画像を送れない | 手順 4 のバケットの名前が `kakitome-images` か |
+| 設定トークンが通らない | 32 文字以上か。一度使ったトークンではないか。`--env production` を付けて入れたか |
