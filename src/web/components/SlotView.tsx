@@ -1,5 +1,6 @@
 import type { ItemView } from "../../domain/changes";
 import { isExpired } from "../../domain/lifetime";
+import { SLOT_COLORS } from "../slots";
 import { type ItemActions, ItemCard } from "./ItemCard";
 
 type Props = ItemActions & {
@@ -15,6 +16,15 @@ export function itemsInSlot(items: readonly ItemView[], slot: number, now: numbe
   return items
     .filter((item) => item.slot === slot && !isExpired(item.expiresAt, now))
     .sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1));
+}
+
+/** スロットごとに、寿命の残っている項目があるか（AC-1-6）。 */
+export function filledSlots(items: readonly ItemView[], now: number): boolean[] {
+  const filled = SLOT_COLORS.map(() => false);
+  for (const item of items) {
+    if (!isExpired(item.expiresAt, now)) filled[item.slot] = true;
+  }
+  return filled;
 }
 
 /** スロットの中身（AC-1-2、AC-1-5）。 */

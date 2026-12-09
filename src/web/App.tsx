@@ -10,7 +10,7 @@ import { browserImageDeps } from "./canvas";
 import { type AddResult, Composer } from "./components/Composer";
 import { Dots } from "./components/Dots";
 import { Settings } from "./components/Settings";
-import { SlotView } from "./components/SlotView";
+import { filledSlots, SlotView } from "./components/SlotView";
 import { type EnterMode, loadEnterMode, saveEnterMode } from "./enter-mode";
 import { type ImageDeps, prepareImage } from "./image-prep";
 import { messageFor } from "./messages";
@@ -290,7 +290,7 @@ export function App({
           つながっていません
         </p>
       )}
-      <Dots current={slot} onSelect={select} />
+      <Dots current={slot} filled={filledSlots(state.items, now)} onSelect={select} />
       <Composer
         onAdd={addText}
         disabled={!state.connected}
