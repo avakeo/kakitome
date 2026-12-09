@@ -6,6 +6,7 @@ import { ulid } from "../domain/ulid";
 import { DEFAULT_SETTINGS } from "../domain/validation";
 import { type Account, browserAccount } from "./account";
 import { type Api, browserApi, browserSyncDeps, type NewImage } from "./api";
+import type { Autostart } from "./autostart";
 import { browserImageDeps } from "./canvas";
 import { type AddResult, Composer } from "./components/Composer";
 import { Dots } from "./components/Dots";
@@ -38,6 +39,8 @@ export type AppProps = {
   visibility?: Visibility | undefined;
   /** デスクトップで、Bearer で取った画像を blob: の URL にする（T-95）。 */
   imageSrc?: ((id: string, version: "original" | "thumb") => Promise<string>) | undefined;
+  /** デスクトップだけ。自動起動の切り替え（AC-14-12）。 */
+  autostart?: Autostart | undefined;
 };
 
 /** このブラウザが PNG の画像をクリップボードに入れられるなら、その方法を返す。 */
@@ -68,6 +71,7 @@ export function App({
   account = browserAccount,
   visibility,
   imageSrc,
+  autostart,
 }: AppProps) {
   const [view, setView] = useState<"board" | "settings">("board");
   const [imageClipboard] = useState(() =>
@@ -272,6 +276,7 @@ export function App({
         onLoggedOut={() => onUnauthorized?.()}
         enterMode={enterMode}
         onEnterModeChange={changeEnterMode}
+        autostart={autostart}
       />
     );
   }

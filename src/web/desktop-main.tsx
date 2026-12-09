@@ -1,5 +1,6 @@
 import { render } from "preact";
 import { App } from "./App";
+import { tauriAutostart } from "./autostart";
 import {
   createDesktopApi,
   createDesktopImageSrc,
@@ -23,6 +24,7 @@ export function renderDesktop(root: HTMLElement): void {
       api={createDesktopApi(config)}
       imageSrc={createDesktopImageSrc(config)}
       visibility={desktopVisibility(bridge)}
+      autostart={tauriAutostart}
     />,
     root,
   );

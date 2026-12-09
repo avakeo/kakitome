@@ -1,12 +1,13 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import { describe, expect, it, vi } from "vitest";
 import { MIB } from "../../domain/validation";
+import type { Autostart } from "../autostart";
 import { formatDateTime } from "../format";
 import { fakeAccount, reauthFirst } from "../test/fake-account";
 import { NOW } from "../test/items";
 import { Settings } from "./Settings";
 
-function show(account = fakeAccount()) {
+function show(account = fakeAccount(), options: { autostart?: Autostart } = {}) {
   const onLoggedOut = vi.fn();
   const onEnterModeChange = vi.fn();
   render(
@@ -16,6 +17,7 @@ function show(account = fakeAccount()) {
       onLoggedOut={onLoggedOut}
       enterMode="submit"
       onEnterModeChange={onEnterModeChange}
+      autostart={options.autostart}
     />,
   );
   return { account, onLoggedOut, onEnterModeChange };
@@ -149,5 +151,27 @@ describe("設定の画面：この端末（T-76）", () => {
     fireEvent.change(select, { target: { value: "newline" } });
     expect(onEnterModeChange).toHaveBeenCalledWith("newline");
     expect(account.putSettings).not.toHaveBeenCalled();
+  });
+
+  it("AC-14-12 デスクトップでは、自動起動を設定の画面で切れる", async () => {
+    const autostart: Autostart = {
+      isEnabled: vi.fn(async () => true),
+      setEnabled: vi.fn(async () => {}),
+    };
+    show(fakeAccount(), { autostart });
+
+    const toggle = (await screen.findByLabelText(
+      "PC にログインしたときに自動で起動する",
+    )) as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(autostart.setEnabled).toHaveBeenCalledWith(false));
+    expect(toggle.checked).toBe(false);
+  });
+
+  it("ブラウザでは、自動起動の設定を出さない", () => {
+    show();
+    expect(screen.queryByLabelText("PC にログインしたときに自動で起動する")).toBeNull();
   });
 });

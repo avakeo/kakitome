@@ -10,7 +10,8 @@ export const VISIBILITY_EVENT = "kakitome://visibility";
  * アクセストークンは画面に置かず、API を呼ぶたびに受け取る。
  */
 export function tauriBridge(): DesktopBridge {
-  let visible = true;
+  // 窓は起動直後は隠してある（T-96）。開くときに Rust が true を知らせる。
+  let visible = false;
   const listeners = new Set<(visible: boolean) => void>();
 
   void listen<boolean>(VISIBILITY_EVENT, (event) => {
