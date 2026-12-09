@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { App, type AppProps } from "./App";
 
 type Props = {
@@ -19,6 +19,8 @@ export function DesktopGate({ checkLogin, login, app }: Props) {
   const [screen, setScreen] = useState<Screen>("checking");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 何回目のログインか。押し直したら、前のログインの結果は使わない（AC-14-7）
+  const attempt = useRef(0);
 
   const check = useCallback(async () => {
     setScreen("checking");
@@ -30,16 +32,20 @@ export function DesktopGate({ checkLogin, login, app }: Props) {
   }, [check]);
 
   const startLogin = async () => {
+    const current = ++attempt.current;
     setBusy(true);
     setError(null);
     try {
       await login();
+      if (current !== attempt.current) return;
       setScreen("app");
     } catch (cause) {
+      // 押し直して止めた前のログインのエラーは出さない
+      if (current !== attempt.current) return;
       // 時間切れや失敗のときは、理由を出してボタンに戻す（AC-14-7）
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
-      setBusy(false);
+      if (current === attempt.current) setBusy(false);
     }
   };
 
@@ -49,8 +55,12 @@ export function DesktopGate({ checkLogin, login, app }: Props) {
     return (
       <main class="login">
         <h1>kakitome</h1>
-        {busy ? <p>ブラウザでログインを続けてください</p> : null}
-        <button type="button" disabled={busy} onClick={() => void startLogin()}>
+        {busy ? (
+          <p>
+            ブラウザでログインを続けてください。ブラウザを閉じてしまったときは、もう一度押してください
+          </p>
+        ) : null}
+        <button type="button" onClick={() => void startLogin()}>
           ブラウザでログイン
         </button>
         {error ? (

@@ -331,3 +331,51 @@ fn ac_14_9_トークンの_api_と_json_でやりとりする() {
     }
     handle.join().unwrap();
 }
+
+#[test]
+fn ac_14_7_待っている間にもう一度ログインを始めたら_前の待ち受けは止めて新しい戻りを受ける() {
+    let store = MemoryTokenStore::default();
+    let api = FakeApi::default();
+    api.exchange(Ok(FakeApi::tokens("A2", "R2")));
+    let auth = Arc::new(AppAuth::with_parts(
+        Box::new(store.clone()),
+        Box::new(api.clone()),
+        "https://kakitome.example",
+    ));
+
+    // 1 回目: ブラウザを開いたあと、戻りが来ないまま待ち続ける
+    let (opened_tx, opened_rx) = std::sync::mpsc::channel();
+    let first = {
+        let auth = Arc::clone(&auth);
+        thread::spawn(move || {
+            auth.login(Device::Mac, Duration::from_secs(30), |_| {
+                opened_tx.send(()).unwrap();
+                Ok(())
+            })
+        })
+    };
+    opened_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+
+    // 2 回目: 押し直す。こちらの戻りを受けてログインする
+    auth.login(Device::Mac, Duration::from_secs(3), |url| {
+        let url = url::Url::parse(url).map_err(|error| error.to_string())?;
+        let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+        let port: u16 = query["port"].parse().unwrap();
+        let state = query["state"].clone();
+        thread::spawn(move || {
+            call_callback(port, &format!("/callback?code=CODE2&state={state}"));
+        });
+        Ok(())
+    })
+    .unwrap();
+
+    // 1 回目は 30 秒を待たずに止まる
+    let started = std::time::Instant::now();
+    let first_result = first.join().unwrap();
+    assert!(started.elapsed() < Duration::from_secs(3));
+    assert!(matches!(first_result, Err(AuthError::Superseded)));
+    assert_eq!(store.load_refresh_token().unwrap().as_deref(), Some("R2"));
+    let calls = api.exchange_calls.lock().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].0, "CODE2");
+}

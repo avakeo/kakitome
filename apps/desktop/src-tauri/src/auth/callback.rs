@@ -80,8 +80,23 @@ impl LoginSession {
      * state が合わない戻りは 400 で断り、待ち続ける。期限を過ぎたらエラーにする。
      */
     pub fn wait_for_callback(self, timeout: Duration) -> Result<LoginCallback, AuthError> {
+        self.wait_for_callback_while(timeout, || true)
+    }
+
+    /** `keep_waiting` が false を返したら、待つのをやめて `Superseded` を返す（AC-14-7）。 */
+    pub fn wait_for_callback_while<F>(
+        self,
+        timeout: Duration,
+        keep_waiting: F,
+    ) -> Result<LoginCallback, AuthError>
+    where
+        F: Fn() -> bool,
+    {
         let deadline = Instant::now() + timeout;
         loop {
+            if !keep_waiting() {
+                return Err(AuthError::Superseded);
+            }
             match self.listener.accept() {
                 Ok((stream, _)) => {
                     if let Some(code) = handle_connection(stream, &self.state) {

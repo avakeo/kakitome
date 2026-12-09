@@ -15,6 +15,7 @@ pub use pkce::{authorize_url, new_pkce_verifier, new_state, pkce_challenge};
 pub use store::{KeyringTokenStore, MemoryTokenStore, TokenStore};
 
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -57,6 +58,8 @@ pub enum AuthError {
     Network(String),
     Store(String),
     Login(String),
+    /** 待っている間に、新しいログインが始まった。前の待ち受けは止める（AC-14-7）。 */
+    Superseded,
 }
 
 impl fmt::Display for AuthError {
@@ -74,6 +77,7 @@ impl fmt::Display for AuthError {
                 )
             }
             Self::Login(message) => write!(formatter, "ログインできませんでした（{message}）"),
+            Self::Superseded => write!(formatter, "新しいログインに切り替えました"),
         }
     }
 }
@@ -85,6 +89,8 @@ pub struct AppAuth {
     api: Box<dyn TokenApi>,
     authorize_base: String,
     access: Mutex<Option<String>>,
+    /** 何回目のログインか。押し直したら増え、前の待ち受けは止まる（AC-14-7）。 */
+    login_attempt: AtomicU64,
 }
 
 impl AppAuth {
@@ -107,6 +113,7 @@ impl AppAuth {
             api,
             authorize_base: authorize_base.trim_end_matches('/').to_string(),
             access: Mutex::new(None),
+            login_attempt: AtomicU64::new(0),
         }
     }
 
@@ -197,10 +204,14 @@ impl AppAuth {
         F: FnOnce(&str) -> Result<(), String>,
     {
         let reauth = matches!(purpose, LoginPurpose::Reauth { .. });
+        // 新しいログインを始めたら、待っている前のログインは止める（AC-14-7）
+        let attempt = self.login_attempt.fetch_add(1, Ordering::SeqCst) + 1;
         let session = LoginSession::start(device, purpose)?;
         let url = session.authorize_url(&self.authorize_base)?;
         open_browser(&url).map_err(AuthError::Login)?;
-        let callback = session.wait_for_callback(timeout)?;
+        let callback = session.wait_for_callback_while(timeout, || {
+            self.login_attempt.load(Ordering::SeqCst) == attempt
+        })?;
         let outcome = self
             .api
             .exchange_code(&callback.code, &callback.verifier)

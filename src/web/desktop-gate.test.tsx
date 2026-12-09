@@ -24,13 +24,36 @@ describe("デスクトップのログイン画面（修正1）", () => {
     expect(await screen.findByRole("heading", { name: "kakitome" })).toBeTruthy();
   });
 
-  it("AC-14-7 ログインを待っている間は「ブラウザでログインを続けてください」と出す", async () => {
-    show({ login: () => new Promise<void>(() => {}) });
+  it("AC-14-7 ログインを待っている間は「ブラウザでログインを続けてください」と出し、押し直せるようにしておく", async () => {
+    const { login } = show({ login: () => new Promise<void>(() => {}) });
     fireEvent.click(await screen.findByRole("button", { name: "ブラウザでログイン" }));
-    expect(await screen.findByText("ブラウザでログインを続けてください")).toBeTruthy();
-    expect(
-      (screen.getByRole("button", { name: "ブラウザでログイン" }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    expect(await screen.findByText(/ブラウザでログインを続けてください/)).toBeTruthy();
+    // ブラウザを閉じてしまっても、アプリを終了せずにやり直せる
+    const button = screen.getByRole("button", { name: "ブラウザでログイン" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    await waitFor(() => expect(login).toHaveBeenCalledTimes(2));
+  });
+
+  it("AC-14-7 押し直したら、前のログインの結果（止めたときのエラー）は出さず、新しいログインの結果で画面を変える", async () => {
+    const pending: { resolve: () => void; reject: (cause: unknown) => void }[] = [];
+    show({
+      login: () =>
+        new Promise<void>((resolve, reject) => {
+          pending.push({ resolve, reject });
+        }),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "ブラウザでログイン" }));
+    fireEvent.click(screen.getByRole("button", { name: "ブラウザでログイン" }));
+    await waitFor(() => expect(pending).toHaveLength(2));
+
+    pending[0]?.reject("新しいログインに切り替えました");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText(/ブラウザでログインを続けてください/)).toBeTruthy();
+
+    pending[1]?.resolve();
+    expect(await screen.findByRole("heading", { name: "kakitome" })).toBeTruthy();
   });
 
   it("AC-14-7 ログインに失敗したら理由を出して、ボタンに戻る", async () => {
