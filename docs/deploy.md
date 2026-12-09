@@ -5,7 +5,7 @@ kakitome を Cloudflare の workers.dev に公開する手順。アカウント�
 
 ## 公開するアドレス
 
-`https://kakitome.<サブドメイン>.workers.dev`。サブドメインは Cloudflare のアカウントごとに 1 つ決まっている（2026-12-09 に workers.dev にすると決めた）。
+`https://kakitome.avakeo.workers.dev`。サブドメイン（`avakeo`）は Cloudflare のアカウントごとに 1 つ決まっている（2026-12-09 に workers.dev にすると決めた）。
 
 パスキーはこのアドレス（RP ID）に結び付く。あとで自分のドメインに移すと、登録したパスキーは使えなくなり、新しい設定トークンで登録し直すことになる（項目は残る。AC-8-7）。
 
@@ -33,7 +33,7 @@ pnpm exec wrangler login
 
 ### 3. 設定ファイルにサブドメインを入れる（する人: Claude）
 
-`wrangler.jsonc` の `env.production.vars` にある `SUBDOMAIN` を、手順 2 のサブドメインに書き換える。
+`wrangler.jsonc` の `env.production.vars` にある `SUBDOMAIN` を、手順 2 のサブドメインに書き換える（2026-12-09 に `avakeo` にした）。
 
 - 本番の設定は `env.production` に分けてあり、`pnpm run deploy` だけがこれを使う。ローカルの開発、テスト、E2E は今までどおり localhost で動く
 - `pnpm run deploy` は、最初に `scripts/check-deploy-config.ts` で `SUBDOMAIN` が残っていないかを確かめ、残っていれば止まる

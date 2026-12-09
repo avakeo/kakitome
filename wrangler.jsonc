@@ -27,8 +27,8 @@
     "production": {
       "name": "kakitome",
       "vars": {
-        "RP_ID": "kakitome.SUBDOMAIN.workers.dev",
-        "ORIGINS": "https://kakitome.SUBDOMAIN.workers.dev"
+        "RP_ID": "kakitome.avakeo.workers.dev",
+        "ORIGINS": "https://kakitome.avakeo.workers.dev"
       },
       "durable_objects": {
         "bindings": [{ "name": "BOARD", "class_name": "Board" }]
