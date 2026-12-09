@@ -10,6 +10,7 @@
 | [docs/spec.md](docs/spec.md) | 受け入れ条件（`AC-x-y`） |
 | [docs/design.md](docs/design.md) | 構成、データ、API、脅威モデル、ADR |
 | [docs/tasks.md](docs/tasks.md) | 作業の一覧（`T-xx`）と完了の定義 |
+| [docs/deploy.md](docs/deploy.md) | 公開の手順（T-81）。実機の確認は docs/review/manual-checks.md |
 
 ## コマンド
 
