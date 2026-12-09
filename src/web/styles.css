@@ -49,6 +49,7 @@ h1 {
 }
 
 .item {
+  position: relative;
   border: 1px solid color-mix(in srgb, CanvasText 20%, transparent);
   border-radius: 0.5rem;
   padding: 0.5rem 0.75rem;
@@ -59,6 +60,11 @@ h1 {
 /* 押すとコピーする（AC-4-4） */
 .item-copyable {
   cursor: pointer;
+  /* 1 行のメモでも、右上のボタンと下の行がぶつからない高さにする */
+  display: flex;
+  flex-direction: column;
+  min-height: 5.5rem;
+  box-sizing: border-box;
 }
 
 .item-copyable:hover {
@@ -67,6 +73,45 @@ h1 {
 
 .empty {
   opacity: 0.7;
+}
+
+/* コピーと削除は、カードの右上に中身へ重ねて置く */
+.item-actions {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  position: absolute;
+  top: 0.375rem;
+  right: 0.375rem;
+  display: flex;
+  gap: 0.25rem;
+  white-space: normal;
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, CanvasText 20%, transparent);
+  border-radius: 0.375rem;
+  /* 下の文字や画像の上でも見えるように、背景色で塗る */
+  background: color-mix(in srgb, Canvas 85%, transparent);
+  color: CanvasText;
+  cursor: pointer;
+}
+
+.icon-button:hover {
+  background: Canvas;
+  border-color: color-mix(in srgb, CanvasText 45%, transparent);
+}
+
+.icon-button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .offline {
@@ -119,6 +164,11 @@ h1 {
   justify-content: flex-end;
   margin-top: 0.25rem;
   font-size: 0.85rem;
+}
+
+/* カードの高さが余ったら、下の行をカードの下端に寄せる */
+.item-copyable .item-footer {
+  margin-top: auto;
 }
 
 .remaining {

@@ -16,3 +16,8 @@ playwright-report/
 
 # wrangler types が作る型（pnpm run types で作り直す）
 worker-configuration.d.ts
+
+# 手元に置いたデザインの素材（必要なアイコンだけを src/web/components/icons.tsx に写して使う）
+designsystem-assets/
+designsystem-assets.zip
+__MACOSX/

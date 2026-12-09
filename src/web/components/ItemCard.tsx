@@ -3,6 +3,7 @@ import type { ItemView } from "../../domain/changes";
 import { remainingLabel } from "../../domain/lifetime";
 import { imageUrl } from "../api";
 import type { AddResult } from "./Composer";
+import { CopyIcon, DeleteIcon, SaveIcon } from "./icons";
 
 /** これより多い行は折りたたむ（AC-2-7）。 */
 export const COLLAPSE_LINES = 5;
@@ -126,6 +127,46 @@ export function ItemCard({
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: キーボードでは、カードの中のコピーボタンを使う
     <li class="item item-copyable" onClick={onCardClick}>
+      <fieldset class="item-actions" aria-label="項目の操作">
+        {item.kind === "image" && !canCopyImage ? (
+          <a
+            class="icon-button"
+            href={imageUrl(item.id, "original")}
+            download={`kakitome-${item.id}.${EXTENSIONS[item.imageMime ?? ""] ?? "img"}`}
+            aria-label="保存"
+            title="保存"
+            onClick={(event) => {
+              if (!onSave) return;
+              event.preventDefault();
+              onSave(item);
+            }}
+          >
+            <SaveIcon />
+          </a>
+        ) : (
+          <button
+            type="button"
+            class="icon-button"
+            aria-label="コピー"
+            title="コピー"
+            onClick={() => onCopy?.(item)}
+          >
+            <CopyIcon />
+          </button>
+        )}
+        {onDelete ? (
+          <button
+            type="button"
+            class="icon-button"
+            aria-label="削除"
+            title="削除"
+            onClick={() => onDelete(item)}
+            disabled={disabled}
+          >
+            <DeleteIcon />
+          </button>
+        ) : null}
+      </fieldset>
       {item.kind === "text" && markdown !== null ? (
         <div
           class="item-markdown"
@@ -156,32 +197,9 @@ export function ItemCard({
             {open ? "閉じる" : "全文を見る"}
           </button>
         ) : null}
-        {item.kind === "image" && !canCopyImage ? (
-          <a
-            class="button"
-            href={imageUrl(item.id, "original")}
-            download={`kakitome-${item.id}.${EXTENSIONS[item.imageMime ?? ""] ?? "img"}`}
-            onClick={(event) => {
-              if (!onSave) return;
-              event.preventDefault();
-              onSave(item);
-            }}
-          >
-            保存
-          </a>
-        ) : (
-          <button type="button" onClick={() => onCopy?.(item)}>
-            コピー
-          </button>
-        )}
         {item.kind === "text" && onEdit ? (
           <button type="button" onClick={startEdit} disabled={disabled}>
             編集
-          </button>
-        ) : null}
-        {onDelete ? (
-          <button type="button" onClick={() => onDelete(item)} disabled={disabled}>
-            削除
           </button>
         ) : null}
       </div>

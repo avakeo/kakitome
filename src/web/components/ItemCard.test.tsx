@@ -306,3 +306,36 @@ describe("カードを押してコピーする（T-75）", () => {
     expect(styles).toMatch(/\.item-copyable\s*\{[^}]*cursor:\s*pointer/);
   });
 });
+
+describe("コピーと削除のボタンの置き場所（2026-12-09）", () => {
+  const image = textItem({
+    id: "01JIMAGE0000000000000000AB",
+    kind: "image",
+    body: null,
+    imageMime: "image/png",
+    imageBytes: 10,
+  });
+
+  it("コピーと削除は、カードの右上に重ねたアイコンのボタンにする", () => {
+    render(<ItemCard item={textItem()} now={NOW} onCopy={vi.fn()} onDelete={vi.fn()} />);
+    const actions = screen.getByRole("group", { name: "項目の操作" });
+    for (const name of ["コピー", "削除"]) {
+      const button = screen.getByRole("button", { name });
+      expect(actions.contains(button)).toBe(true);
+      expect(button.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    }
+    // 下の行には残らない
+    const footer = document.querySelector(".item-footer");
+    expect(footer?.textContent).not.toMatch(/コピー|削除/);
+    expect(styles).toMatch(/\.item\s*\{[^}]*position:\s*relative/);
+    expect(styles).toMatch(/\.item-actions\s*\{[^}]*position:\s*absolute[^}]*top:[^}]*right:/);
+  });
+
+  it("AC-4-3 画像のコピーに対応していないときは、右上に保存のアイコンを出す", () => {
+    render(<ItemCard item={image} now={NOW} canCopyImage={false} onSave={vi.fn()} />);
+    const actions = screen.getByRole("group", { name: "項目の操作" });
+    const link = screen.getByRole("link", { name: "保存" });
+    expect(actions.contains(link)).toBe(true);
+    expect(link.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+  });
+});
