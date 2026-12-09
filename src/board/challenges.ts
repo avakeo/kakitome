@@ -3,7 +3,7 @@ import { newToken } from "./sessions";
 export const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 /** ログインのオプションはログインしなくても呼べるので、置いておく数に上限を付ける。 */
 export const MAX_CHALLENGES = 50;
-export type ChallengePurpose = "setup" | "login" | "reauth" | "add-passkey";
+export type ChallengePurpose = "setup" | "login" | "reauth" | "add-passkey" | "app-login";
 
 /**
  * 32 バイトの乱数のチャレンジを作り、5 分だけ置く。期限の切れたものはここで片付ける。

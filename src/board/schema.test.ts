@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { MIGRATION_COUNT, migrate } from "./schema";
 
 const EXPECTED_TABLES = [
+  "app_codes",
   "auth_throttle",
   "challenges",
   "credentials",
@@ -13,6 +14,7 @@ const EXPECTED_TABLES = [
   "schema_migrations",
   "sessions",
   "settings",
+  "used_refresh_tokens",
   "used_setup_tokens",
 ];
 
@@ -50,6 +52,29 @@ describe("Board のスキーマ", () => {
     });
   });
 
+  it("AC-14-8 版 3 で、セッションに種類とリフレッシュトークンの欄が増える", async () => {
+    const stub = env.BOARD.get(env.BOARD.idFromName("schema-v3"));
+    await runInDurableObject(stub, (_instance, state) => {
+      const sql = state.storage.sql;
+      sql.exec(
+        `INSERT INTO sessions (id, token_hash, label, created_at, last_used_at, expires_at)
+         VALUES ('v2', 'hash', 'Mac', 1, 1, 10)`,
+      );
+      const row = sql
+        .exec<{
+          kind: string;
+          refresh_token_hash: string | null;
+          access_expires_at: number | null;
+        }>("SELECT kind, refresh_token_hash, access_expires_at FROM sessions WHERE id = 'v2'")
+        .one();
+      expect(row).toEqual({
+        kind: "browser",
+        refresh_token_hash: null,
+        access_expires_at: null,
+      });
+    });
+  });
+
   it("AC-6-1 版 2 で寿命の値を増やしても、版 1 で置いた項目は残る", async () => {
     const stub = env.BOARD.get(env.BOARD.idFromName("schema-v2"));
     await runInDurableObject(stub, (_instance, state) => {
@@ -74,6 +99,23 @@ describe("Board のスキーマ", () => {
         );
         CREATE INDEX items_seq ON items (seq);
         CREATE INDEX items_expires_at ON items (expires_at);
+      `);
+      // 版 3 で足した欄と表を落として、版 2 の形に戻す
+      sql.exec("DROP TABLE app_codes");
+      sql.exec("DROP TABLE used_refresh_tokens");
+      sql.exec("DROP INDEX sessions_refresh_token_hash");
+      sql.exec("DROP TABLE sessions");
+      sql.exec(`
+        CREATE TABLE sessions (
+          id TEXT PRIMARY KEY,
+          token_hash TEXT NOT NULL UNIQUE,
+          label TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          last_used_at INTEGER NOT NULL,
+          expires_at INTEGER NOT NULL,
+          reauth_at INTEGER,
+          revoked_at INTEGER
+        );
       `);
       sql.exec("DELETE FROM schema_migrations WHERE version >= 2");
       sql.exec(

@@ -14,6 +14,10 @@ const PUBLIC_PATHS = new Set([
   "/api/auth/login/options",
   "/api/auth/login/verify",
   "/api/auth/recovery",
+  "/api/app/authorize/options",
+  "/api/app/authorize/verify",
+  "/api/app/token",
+  "/api/app/refresh",
 ]);
 
 export const requireSession: MiddlewareHandler<AppEnv> = async (c, next) => {

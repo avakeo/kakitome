@@ -107,6 +107,36 @@ const MIGRATIONS: readonly string[] = [
   CREATE INDEX items_seq ON items (seq);
   CREATE INDEX items_expires_at ON items (expires_at);
   `,
+  // 3: デスクトップアプリのログイン（T-91）。セッションに種類とリフレッシュトークン、
+  //    認可コードと、使い終わったリフレッシュトークンの表を足す
+  `
+  ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'browser'
+    CHECK (kind IN ('browser', 'app'));
+  ALTER TABLE sessions ADD COLUMN refresh_token_hash TEXT;
+  ALTER TABLE sessions ADD COLUMN access_expires_at INTEGER;
+  CREATE UNIQUE INDEX sessions_refresh_token_hash ON sessions (refresh_token_hash)
+    WHERE refresh_token_hash IS NOT NULL;
+
+  CREATE TABLE app_codes (
+    code_hash TEXT PRIMARY KEY,
+    code_challenge TEXT NOT NULL,
+    port INTEGER NOT NULL CHECK (port BETWEEN 1024 AND 65535),
+    device TEXT NOT NULL CHECK (device IN ('mac', 'windows')),
+    purpose TEXT NOT NULL CHECK (purpose IN ('login', 'reauth')),
+    session_id TEXT,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used_at INTEGER
+  );
+  CREATE INDEX app_codes_expires_at ON app_codes (expires_at);
+
+  CREATE TABLE used_refresh_tokens (
+    token_hash TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    used_at INTEGER NOT NULL
+  );
+  CREATE INDEX used_refresh_tokens_session ON used_refresh_tokens (session_id);
+  `,
 ];
 
 /** スキーマの版の数（テストで使う）。 */

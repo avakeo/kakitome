@@ -40,7 +40,14 @@ export function findCredential(sql: SqlStorage, id: string): WebAuthnCredential 
 
 /** パスキーの登録し直し：パスキー、セッション、回復コード、チャレンジを消す。項目は残す（AC-8-7）。 */
 export function resetAuth(sql: SqlStorage): void {
-  for (const table of ["credentials", "sessions", "recovery_codes", "challenges"]) {
+  for (const table of [
+    "credentials",
+    "sessions",
+    "recovery_codes",
+    "challenges",
+    "app_codes",
+    "used_refresh_tokens",
+  ]) {
     sql.exec(`DELETE FROM ${table}`);
   }
 }
