@@ -22,15 +22,17 @@ const BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
 
 /**
  * 書き込みの API は、Origin が自分のオリジンのときだけ受け付ける（CSRF。AC-8-2）。
+ * Bearer のリクエストにはブラウザの資格情報がないので、Origin は確かめない（T-92）。
  * 本文は JSON かマルチパート（画像）だけにする。
  */
 export const checkOrigin: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (SAFE_METHODS.has(c.req.method)) return next();
   const origin = c.req.header("origin");
-  if (!isAllowedOrigin(c.env, origin)) {
+  if (c.req.header("authorization") === undefined && !isAllowedOrigin(c.env, origin)) {
     return problem(c, 403, "このオリジンからの書き込みは受け付けません");
   }
-  if (BODY_METHODS.has(c.req.method)) {
+  // 本文があるときだけ、種類を確かめる（本文のない POST は中身を見ない）
+  if (BODY_METHODS.has(c.req.method) && c.req.raw.body !== null) {
     const type = (c.req.header("content-type") ?? "").toLowerCase();
     if (!type.startsWith("application/json") && !type.startsWith("multipart/form-data")) {
       return problem(c, 415, "本文は JSON かマルチパートで送ってください");

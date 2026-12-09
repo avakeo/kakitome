@@ -2,8 +2,8 @@ import { exports } from "cloudflare:workers";
 import { ORIGIN } from "./test-helpers";
 
 /** WebSocket をつなぐ。つながったら受け取ったメッセージと、切れたときのコードを集める。 */
-export async function connect(headers: Record<string, string>) {
-  const res = await exports.default.fetch(`${ORIGIN}/api/ws`, {
+export async function connect(headers: Record<string, string>, query = "") {
+  const res = await exports.default.fetch(`${ORIGIN}/api/ws${query}`, {
     headers: { upgrade: "websocket", origin: ORIGIN, ...headers },
   });
   const ws = res.webSocket;

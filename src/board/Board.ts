@@ -95,6 +95,7 @@ import {
   verifyAuthentication,
   verifyRegistration,
 } from "./webauthn";
+import { insertWsTicket, takeWsTicket as takeWsTicketRow } from "./ws-tickets";
 
 export type SetupOptionsResult =
   | { ok: true; options: CreationOptions }
@@ -585,6 +586,25 @@ export class Board extends DurableObject<Env> {
       ok: true,
       tokens: { accessToken, refreshToken: nextRefreshToken, expiresIn: ACCESS_TOKEN_TTL_SECONDS },
     };
+  }
+
+  /** WebSocket のチケットを作る（T-92）。30 秒だけ有効で、1 回だけ使える。 */
+  async issueWsTicket(sessionId: string): Promise<string> {
+    const ticket = newToken();
+    const ticketHash = await hashToken(ticket);
+    this.ctx.storage.transactionSync(() => {
+      insertWsTicket(this.ctx.storage.sql, { ticketHash, sessionId }, this.now());
+    });
+    return ticket;
+  }
+
+  /** チケットを使い、結び付けたセッションの ID を返す。期限切れ、使い終わったものなら null。 */
+  async takeWsTicket(ticket: string): Promise<string | null> {
+    if (!isTokenShape(ticket)) return null;
+    const ticketHash = await hashToken(ticket);
+    return this.ctx.storage.transactionSync(() =>
+      takeWsTicketRow(this.ctx.storage.sql, ticketHash, this.now()),
+    );
   }
 
   /**

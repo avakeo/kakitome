@@ -16,6 +16,7 @@ const EXPECTED_TABLES = [
   "settings",
   "used_refresh_tokens",
   "used_setup_tokens",
+  "ws_tickets",
 ];
 
 function tableNames(sql: SqlStorage): string[] {
@@ -100,9 +101,10 @@ describe("Board のスキーマ", () => {
         CREATE INDEX items_seq ON items (seq);
         CREATE INDEX items_expires_at ON items (expires_at);
       `);
-      // 版 3 で足した欄と表を落として、版 2 の形に戻す
+      // 版 3・版 4 で足した欄と表を落として、版 2 の形に戻す
       sql.exec("DROP TABLE app_codes");
       sql.exec("DROP TABLE used_refresh_tokens");
+      sql.exec("DROP TABLE ws_tickets");
       sql.exec("DROP INDEX sessions_refresh_token_hash");
       sql.exec("DROP TABLE sessions");
       sql.exec(`

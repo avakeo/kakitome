@@ -137,6 +137,15 @@ const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX used_refresh_tokens_session ON used_refresh_tokens (session_id);
   `,
+  // 4: デスクトップアプリの WebSocket のチケット（T-92）。30 秒、1 回だけ使える
+  `
+  CREATE TABLE ws_tickets (
+    ticket_hash TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE INDEX ws_tickets_expires_at ON ws_tickets (expires_at);
+  `,
 ];
 
 /** スキーマの版の数（テストで使う）。 */

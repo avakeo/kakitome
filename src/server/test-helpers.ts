@@ -2,6 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { createAuthenticator } from "../board/test-authenticator";
 import { ORIGIN, setupTokenFor } from "../board/test-helpers";
+import { newPkceVerifier, pkceChallenge } from "../domain/app-auth";
 import { boardStub } from "./board";
 
 export { ORIGIN };
@@ -38,4 +39,28 @@ export async function registerFirstPasskey(name = "server-test") {
   const res = await post("/api/auth/setup/verify", { token, response, label: "Mac" });
   const { recoveryCodes } = await res.json<{ recoveryCodes: string[] }>();
   return { authenticator, cookie: cookieOf(res), recoveryCodes };
+}
+
+/** アプリのログインを 1 つ行い、アクセストークンとリフレッシュトークンを返す（T-91）。 */
+export async function appTokensForTest(name = "app-token") {
+  const registered = await registerFirstPasskey(name);
+  const port = 49152;
+  const verifier = newPkceVerifier();
+  const codeChallenge = await pkceChallenge(verifier);
+  const options = await (
+    await post("/api/app/authorize/options", { port, codeChallenge, device: "mac" })
+  ).json();
+  const response = await registered.authenticator.authenticate(
+    options as Parameters<typeof registered.authenticator.authenticate>[0],
+    ORIGIN,
+  );
+  const { code } = await (
+    await post("/api/app/authorize/verify", { port, codeChallenge, device: "mac", response })
+  ).json<{ code: string }>();
+  const tokens = await (await post("/api/app/token", { code, codeVerifier: verifier })).json<{
+    accessToken: string;
+    refreshToken: string;
+    expiresIn: number;
+  }>();
+  return { ...registered, tokens };
 }
