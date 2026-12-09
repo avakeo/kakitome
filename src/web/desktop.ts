@@ -1,5 +1,8 @@
 import type { Changes } from "../domain/changes";
-import { type Api, bodyInit, createApi, type Send } from "./api";
+import type { Account, SessionView } from "./account";
+import { type Api, type ApiResult, bodyInit, createApi, type Send } from "./api";
+import { type AuthResult, authMessage } from "./auth";
+import type { Problem } from "./messages";
 import { type SocketLike, type SyncDeps, Unauthorized } from "./sync";
 import type { Visibility } from "./use-sync";
 
@@ -15,6 +18,10 @@ export type DesktopBridge = {
   accessToken(options?: { refresh?: boolean }): Promise<string>;
   isVisible(): boolean;
   onVisibility(listener: (visible: boolean) => void): () => void;
+  /** ブラウザでパスキーを使ってログインする。終わるまで待つ（AC-14-7）。 */
+  login(): Promise<void>;
+  /** ブラウザで確かめ直す。sessionId は、いまのアプリのセッション（AC-14-10）。 */
+  reauth(sessionId: string): Promise<void>;
 };
 
 /** WebSocket のうち、デスクトップで使う部分。テストでは偽物に差し替える。 */
@@ -189,5 +196,44 @@ export function desktopVisibility(bridge: DesktopBridge): Visibility {
   return {
     isVisible: () => bridge.isVisible(),
     subscribe: (listener) => bridge.onVisibility(listener),
+  };
+}
+
+/** 設定の画面から呼ぶ操作（AC-14-4、AC-14-10）。Bearer で送り、確かめ直しは Rust に任せる。 */
+export function createDesktopAccount(config: DesktopConfig): Account {
+  async function call<T>(method: string, path: string, body?: unknown): Promise<ApiResult<T>> {
+    const res = await sendDesktop(config, method, path, body);
+    if (res.status === 204) return { ok: true, value: undefined as T };
+    const json: unknown = await res.json().catch(() => ({}));
+    if (!res.ok) return { ok: false, problem: { status: res.status, ...(json as object) } };
+    return { ok: true, value: json as T };
+  }
+
+  const listSessions = () => call<SessionView[]>("GET", "/api/sessions");
+  // パスキーの追加と削除は、窓の中ではできない（システムのブラウザで開く。AC-14-4）
+  const inBrowser: Problem = { status: 0, title: "パスキーの設定は、ブラウザで開いて行います" };
+
+  return {
+    getSettings: () => call("GET", "/api/settings"),
+    putSettings: (settings) => call("PUT", "/api/settings", settings),
+    listPasskeys: () => call("GET", "/api/passkeys"),
+    addPasskey: async () => ({ ok: false, problem: inBrowser }),
+    deletePasskey: async () => ({ ok: false, problem: inBrowser }),
+    regenerateRecoveryCodes: () => call("POST", "/api/recovery-codes", {}),
+    listSessions,
+    revokeSession: (id) => call("DELETE", `/api/sessions/${encodeURIComponent(id)}`),
+    async reauth(): Promise<AuthResult> {
+      const sessions = await listSessions();
+      if (!sessions.ok) return { ok: false, message: authMessage(sessions.problem) };
+      const current = sessions.value.find((session) => session.current);
+      if (!current) return { ok: false, message: "ログインし直してください" };
+      try {
+        await config.bridge.reauth(current.id);
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, message: error instanceof Error ? error.message : String(error) };
+      }
+    },
+    logout: () => call("POST", "/api/auth/logout", {}),
   };
 }

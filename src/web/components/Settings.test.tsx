@@ -7,7 +7,10 @@ import { fakeAccount, reauthFirst } from "../test/fake-account";
 import { NOW } from "../test/items";
 import { Settings } from "./Settings";
 
-function show(account = fakeAccount(), options: { autostart?: Autostart } = {}) {
+function show(
+  account = fakeAccount(),
+  options: { autostart?: Autostart; onOpenPasskeyInBrowser?: (() => void) | undefined } = {},
+) {
   const onLoggedOut = vi.fn();
   const onEnterModeChange = vi.fn();
   render(
@@ -18,6 +21,7 @@ function show(account = fakeAccount(), options: { autostart?: Autostart } = {}) 
       enterMode="submit"
       onEnterModeChange={onEnterModeChange}
       autostart={options.autostart}
+      onOpenPasskeyInBrowser={options.onOpenPasskeyInBrowser}
     />,
   );
   return { account, onLoggedOut, onEnterModeChange };
@@ -168,6 +172,19 @@ describe("設定の画面：この端末（T-76）", () => {
     fireEvent.click(toggle);
     await waitFor(() => expect(autostart.setEnabled).toHaveBeenCalledWith(false));
     expect(toggle.checked).toBe(false);
+  });
+
+  it("AC-14-4 デスクトップでは、パスキーの追加と削除を出さず、ブラウザで設定を開くボタンを出す", async () => {
+    const onOpenPasskeyInBrowser = vi.fn();
+    show(fakeAccount(), { onOpenPasskeyInBrowser });
+
+    // 一覧は出るが、窓の中では追加も削除もできない
+    await screen.findByLabelText("パスキー");
+    expect(screen.queryByRole("button", { name: "パスキーを足す" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /を消す/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "ブラウザで設定を開く" }));
+    expect(onOpenPasskeyInBrowser).toHaveBeenCalledTimes(1);
   });
 
   it("ブラウザでは、自動起動の設定を出さない", () => {

@@ -43,6 +43,8 @@ export type AppProps = {
   autostart?: Autostart | undefined;
   /** デスクトップでは、Markdown のリンクをシステムのブラウザで開く（AC-14-11）。 */
   onOpenExternal?: ((url: string) => void) | undefined;
+  /** デスクトップでは、パスキーの設定をこの URL（Web 版のトップ）で開く（AC-14-4）。 */
+  settingsUrl?: string | undefined;
 };
 
 /** このブラウザが PNG の画像をクリップボードに入れられるなら、その方法を返す。 */
@@ -75,6 +77,7 @@ export function App({
   imageSrc,
   autostart,
   onOpenExternal,
+  settingsUrl,
 }: AppProps) {
   const [view, setView] = useState<"board" | "settings">("board");
   const [imageClipboard] = useState(() =>
@@ -280,6 +283,9 @@ export function App({
         enterMode={enterMode}
         onEnterModeChange={changeEnterMode}
         autostart={autostart}
+        onOpenPasskeyInBrowser={
+          onOpenExternal && settingsUrl ? () => onOpenExternal(settingsUrl) : undefined
+        }
       />
     );
   }

@@ -1,7 +1,11 @@
+use std::sync::Arc;
+use std::time::Duration;
+
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_positioner::{Position, WindowExt as PositionerWindowExt};
 
 pub mod auth;
@@ -21,12 +25,14 @@ const TOGGLE_SHORTCUT: &str = "CommandOrControl+Shift+K";
 const MENU_TOGGLE: &str = "toggle";
 /// トレイメニューの「終了」の項目 ID。
 const MENU_QUIT: &str = "quit";
+/// ログインの待ち受けの上限（5 分。design.md 14 章）。
+const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// 画面に渡すアクセストークン。画面にはリフレッシュトークンを渡さない（design.md 14 章）。
 /// `refresh` が true なら、保存したリフレッシュトークンで作り直す。
 #[tauri::command]
 fn app_access_token(
-    auth: tauri::State<'_, auth::AppAuth>,
+    auth: tauri::State<'_, Arc<auth::AppAuth>>,
     refresh: bool,
 ) -> Result<String, String> {
     let result = if refresh {
@@ -35,6 +41,73 @@ fn app_access_token(
         auth.access_token()
     };
     result.map_err(|error| error.to_string())
+}
+
+/// ログインか確かめ直しを始める。ブラウザを開く方法は差し替える（テスト用）。
+fn start_login<F>(
+    auth: &auth::AppAuth,
+    purpose: auth::LoginPurpose,
+    open_browser: F,
+) -> Result<(), String>
+where
+    F: FnOnce(&str) -> Result<(), String>,
+{
+    let result = match &purpose {
+        auth::LoginPurpose::Login => {
+            auth.login(auth::Device::current(), LOGIN_TIMEOUT, open_browser)
+        }
+        auth::LoginPurpose::Reauth { session_id } => auth.reauth(
+            session_id,
+            auth::Device::current(),
+            LOGIN_TIMEOUT,
+            open_browser,
+        ),
+    };
+    result.map_err(|error| error.to_string())
+}
+
+/// ログインの URL を、システムのブラウザで開く（AC-14-7）。
+fn open_in_browser(app: &AppHandle, url: &str) -> Result<(), String> {
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|error| error.to_string())
+}
+
+/// 別のスレッドでログインの流れを待つ。待っている間も窓は止めない（AC-14-7）。
+async fn run_login_blocking(
+    auth: Arc<auth::AppAuth>,
+    app: AppHandle,
+    purpose: auth::LoginPurpose,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        start_login(&auth, purpose, |url| open_in_browser(&app, url))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// ブラウザでログインを始める（AC-14-7）。終わるまで待つ。
+#[tauri::command]
+async fn app_login(
+    auth: tauri::State<'_, Arc<auth::AppAuth>>,
+    app: AppHandle,
+) -> Result<(), String> {
+    run_login_blocking(Arc::clone(&auth), app, auth::LoginPurpose::Login).await
+}
+
+/// ブラウザで確かめ直す（AC-14-10）。終わるまで待つ。
+#[tauri::command]
+async fn app_reauth(
+    auth: tauri::State<'_, Arc<auth::AppAuth>>,
+    app: AppHandle,
+    session_id: String,
+) -> Result<(), String> {
+    run_login_blocking(
+        Arc::clone(&auth),
+        app,
+        auth::LoginPurpose::Reauth { session_id },
+    )
+    .await
 }
 
 /// 自動起動が入っているか（AC-14-12）。
@@ -209,6 +282,8 @@ pub fn run() {
         .plugin(navigation_guard_plugin())
         .invoke_handler(tauri::generate_handler![
             app_access_token,
+            app_login,
+            app_reauth,
             autostart_enabled,
             set_autostart
         ])
@@ -230,7 +305,7 @@ pub fn run() {
             }
         })
         .setup(|app| {
-            app.manage(auth::AppAuth::new(API_BASE)?);
+            app.manage(Arc::new(auth::AppAuth::new(API_BASE)?));
             // mac では Dock に出さず、メニューバーだけで動かす（AC-14-1）
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -255,7 +330,73 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_app_url, tray_menu_action, TrayMenuAction, MENU_QUIT, MENU_TOGGLE};
+    use super::{
+        is_app_url, start_login, tray_menu_action, TrayMenuAction, MENU_QUIT, MENU_TOGGLE,
+    };
+    use crate::auth::{
+        ApiError, AppAuth, ExchangeOutcome, MemoryTokenStore, TokenApi, TokenStore, Tokens,
+    };
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+    use std::thread;
+
+    /** トークンの API の偽物。認可コードを、決まったトークンに換える。 */
+    struct FakeTokenApi;
+
+    impl TokenApi for FakeTokenApi {
+        fn exchange_code(&self, _code: &str, _verifier: &str) -> Result<ExchangeOutcome, ApiError> {
+            Ok(ExchangeOutcome::Tokens(Tokens {
+                access_token: "A1".to_string(),
+                refresh_token: "R1".to_string(),
+                expires_in: 900,
+            }))
+        }
+
+        fn refresh(&self, _refresh_token: &str) -> Result<ExchangeOutcome, ApiError> {
+            Ok(ExchangeOutcome::Tokens(Tokens {
+                access_token: "A2".to_string(),
+                refresh_token: "R2".to_string(),
+                expires_in: 900,
+            }))
+        }
+    }
+
+    #[test]
+    fn ac_14_7_ログインの_url_には_port_state_code_challenge_device_が入り戻り先は_127_0_0_1() {
+        let store = MemoryTokenStore::default();
+        let auth = AppAuth::with_parts(
+            Box::new(store.clone()),
+            Box::new(FakeTokenApi),
+            "https://kakitome.example",
+        );
+
+        start_login(&auth, crate::auth::LoginPurpose::Login, |url| {
+            let url = url::Url::parse(url).map_err(|error| error.to_string())?;
+            assert_eq!(url.path(), "/app-login");
+            let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+            let port: u16 = query["port"].parse().unwrap();
+            assert!((1024..=65535).contains(&port));
+            assert_eq!(query["state"].len(), 43);
+            assert_eq!(query["code_challenge"].len(), 43);
+            assert!(!query["device"].is_empty());
+            let state = query["state"].clone();
+            thread::spawn(move || {
+                let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+                write!(
+                    stream,
+                    "GET /callback?code=CODE&state={state} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+                )
+                .unwrap();
+                let mut response = String::new();
+                stream.read_to_string(&mut response).unwrap();
+                assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+            });
+            Ok(())
+        })
+        .unwrap();
+
+        assert_eq!(store.load_refresh_token().unwrap().as_deref(), Some("R1"));
+    }
 
     #[test]
     fn tray_menu_ids_map_to_actions() {

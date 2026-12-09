@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { imageUrl } from "./api";
 import {
+  createDesktopAccount,
   createDesktopApi,
   createDesktopImageSrc,
   createDesktopSyncDeps,
@@ -57,6 +58,8 @@ function setUp(
       accessToken,
       isVisible: () => true,
       onVisibility: () => () => {},
+      login: vi.fn(async () => {}),
+      reauth: vi.fn(async () => {}),
     },
     fetch: options.fetch ?? vi.fn(async () => json({})),
     createSocket:
@@ -186,5 +189,48 @@ describe("デスクトップの API（T-95）", () => {
     await flush();
 
     expect(urls).toEqual([]);
+  });
+});
+
+describe("デスクトップの設定の操作（修正1）", () => {
+  it("AC-14-10 確かめ直しは、いまの端末のセッションで app_reauth を呼ぶ", async () => {
+    const sessions = [
+      { id: "01JOTHER", label: "ほかの端末", createdAt: 1, lastUsedAt: 1, current: false },
+      {
+        id: "01JAPPSESSION",
+        label: "kakitome アプリ（mac）",
+        createdAt: 2,
+        lastUsedAt: 2,
+        current: true,
+      },
+    ];
+    const fetch = vi.fn(async () => json(sessions));
+    const { config } = setUp({ fetch });
+    const account = createDesktopAccount(config);
+
+    const result = await account.reauth();
+
+    expect(result).toEqual({ ok: true });
+    expect(config.bridge.reauth).toHaveBeenCalledWith("01JAPPSESSION");
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`${BASE}/api/sessions`);
+    expect((init.headers as Record<string, string>).authorization).toBe("Bearer T1");
+  });
+
+  it("AC-14-10 確かめ直しに失敗したら、理由を出す", async () => {
+    const fetch = vi.fn(async () =>
+      json([{ id: "01JAPPSESSION", label: "app", createdAt: 1, lastUsedAt: 1, current: true }]),
+    );
+    const reauth = vi.fn(async () => {
+      throw "ブラウザからの戻りが時間切れになりました";
+    });
+    const { config } = setUp({ fetch });
+    config.bridge.reauth = reauth;
+    const account = createDesktopAccount(config);
+
+    expect(await account.reauth()).toEqual({
+      ok: false,
+      message: "ブラウザからの戻りが時間切れになりました",
+    });
   });
 });

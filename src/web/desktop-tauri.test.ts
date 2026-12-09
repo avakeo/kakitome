@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => {
     writeImage: vi.fn(async (_image: unknown) => {}),
     fromBytes: vi.fn(async (_bytes: Uint8Array) => ({ close: imageClose })),
     imageClose,
+    invoke: vi.fn(async (_cmd: string, _args?: unknown) => undefined),
+    listen: vi.fn(async () => () => {}),
   };
 });
 
@@ -17,8 +19,10 @@ vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
   writeImage: mocks.writeImage,
 }));
 vi.mock("@tauri-apps/api/image", () => ({ Image: { fromBytes: mocks.fromBytes } }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: mocks.listen }));
 
-import { isOpenableUrl, tauriClipboard, tauriOpenExternal } from "./desktop-tauri";
+import { isOpenableUrl, tauriBridge, tauriClipboard, tauriOpenExternal } from "./desktop-tauri";
 
 describe("デスクトップのクリップボードと外のリンク（T-97）", () => {
   it("AC-14-5 テキストのコピーは、OS のクリップボードに入れる", async () => {
@@ -58,5 +62,17 @@ describe("デスクトップのクリップボードと外のリンク（T-97）
       await expect(tauriOpenExternal(url)).rejects.toThrow();
     }
     expect(mocks.openUrl).not.toHaveBeenCalledWith("javascript:alert(1)");
+  });
+
+  it("AC-14-7 ログインは Rust の app_login に任せる", async () => {
+    const bridge = tauriBridge();
+    await bridge.login();
+    expect(mocks.invoke).toHaveBeenCalledWith("app_login");
+  });
+
+  it("AC-14-10 確かめ直しは Rust の app_reauth にセッションの ID を渡す", async () => {
+    const bridge = tauriBridge();
+    await bridge.reauth("01JAPPSESSION");
+    expect(mocks.invoke).toHaveBeenCalledWith("app_reauth", { sessionId: "01JAPPSESSION" });
   });
 });

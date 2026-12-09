@@ -25,6 +25,8 @@ type Props = {
   onEnterModeChange: (mode: EnterMode) => void;
   /** デスクトップだけ。自動起動の切り替え（AC-14-12）。 */
   autostart?: Autostart | undefined;
+  /** デスクトップだけ。パスキーの追加と削除は、ブラウザで設定を開いて行う（AC-14-4）。 */
+  onOpenPasskeyInBrowser?: (() => void) | undefined;
 };
 
 const LIFETIMES = LIFETIME_CHOICES;
@@ -49,6 +51,7 @@ export function Settings({
   enterMode,
   onEnterModeChange,
   autostart,
+  onOpenPasskeyInBrowser,
 }: Props) {
   const [textKb, setTextKb] = useState("");
   const [imageMb, setImageMb] = useState("");
@@ -243,27 +246,35 @@ export function Settings({
                   ? ""
                   : ` ・ 最後に使った ${formatDateTime(passkey.lastUsedAt)}`}
               </span>
-              <button
-                type="button"
-                aria-label={`${passkey.label || "名前のないパスキー"} を消す`}
-                onClick={async () => {
-                  if ((await withReauth(() => account.deletePasskey(passkey.id))) !== null)
-                    void loadPasskeys();
-                }}
-              >
-                消す
-              </button>
+              {onOpenPasskeyInBrowser ? null : (
+                <button
+                  type="button"
+                  aria-label={`${passkey.label || "名前のないパスキー"} を消す`}
+                  onClick={async () => {
+                    if ((await withReauth(() => account.deletePasskey(passkey.id))) !== null)
+                      void loadPasskeys();
+                  }}
+                >
+                  消す
+                </button>
+              )}
             </li>
           ))}
         </ul>
-        <button
-          type="button"
-          onClick={async () => {
-            if ((await withReauth(() => account.addPasskey())) !== null) void loadPasskeys();
-          }}
-        >
-          パスキーを足す
-        </button>
+        {onOpenPasskeyInBrowser ? (
+          <button type="button" onClick={onOpenPasskeyInBrowser}>
+            ブラウザで設定を開く
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={async () => {
+              if ((await withReauth(() => account.addPasskey())) !== null) void loadPasskeys();
+            }}
+          >
+            パスキーを足す
+          </button>
+        )}
       </section>
 
       <section>
