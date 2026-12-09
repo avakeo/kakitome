@@ -11,25 +11,32 @@ type Tokens = { accessToken: string; refreshToken: string; expiresIn: number };
 
 async function authorize(
   authenticator: Awaited<ReturnType<typeof registerFirstPasskey>>["authenticator"],
-  options: { device?: "mac" | "windows"; port?: number } = {},
+  options: {
+    device?: "mac" | "windows";
+    port?: number;
+    purpose?: "login" | "reauth";
+    sessionId?: string;
+  } = {},
 ) {
   const device = options.device ?? "mac";
   const port = options.port ?? PORT;
   const verifier = newPkceVerifier();
   const codeChallenge = await pkceChallenge(verifier);
-  const optionsRes = await post("/api/app/authorize/options", { port, codeChallenge, device });
+  const body = {
+    port,
+    codeChallenge,
+    device,
+    ...(options.purpose ? { purpose: options.purpose } : {}),
+    ...(options.sessionId ? { sessionId: options.sessionId } : {}),
+  };
+  const optionsRes = await post("/api/app/authorize/options", body);
   expect(optionsRes.status).toBe(200);
   const request = await optionsRes.json();
   const response = await authenticator.authenticate(
     request as Parameters<typeof authenticator.authenticate>[0],
     ORIGIN,
   );
-  const verifyRes = await post("/api/app/authorize/verify", {
-    port,
-    codeChallenge,
-    device,
-    response,
-  });
+  const verifyRes = await post("/api/app/authorize/verify", { ...body, response });
   expect(verifyRes.status).toBe(200);
   const { code } = await verifyRes.json<{ code: string }>();
   return { code, verifier, codeChallenge, port, device };
@@ -190,5 +197,74 @@ describe("アプリのログインの入力（T-91）", () => {
     expect(registered.app.label).toBe("kakitome アプリ（windows）");
     // ブラウザのセッションのラベルは、アプリのログインで変わらない
     expect(registered.sessions[0]?.label).toBe("Mac");
+  });
+});
+
+describe("アプリの確かめ直し（T-93）", () => {
+  it("AC-14-10 確かめ直しが要る操作は、ブラウザのパスキーで確かめ直すと通る", async () => {
+    const registered = await registerFirstPasskey("app-reauth");
+    const tokens = await appLogin(registered.authenticator);
+    const bearer = { authorization: `Bearer ${tokens.accessToken}` };
+    const session = await (await get("/api/session", bearer)).json<{ id: string }>();
+
+    // ログインから 5 分を過ぎると、確かめ直しが要る
+    const stub = boardStub(env);
+    await runInDurableObject(stub, (instance) => {
+      instance.now = () => Date.now() + 6 * 60 * 1000;
+    });
+    try {
+      expect((await post("/api/recovery-codes", {}, bearer)).status).toBe(403);
+
+      // ブラウザの画面と同じ流れで、パスキーで確かめ直す
+      const { code, verifier } = await authorize(registered.authenticator, {
+        purpose: "reauth",
+        sessionId: session.id,
+      });
+      const exchanged = await post("/api/app/token", { code, codeVerifier: verifier });
+      expect(exchanged.status).toBe(200);
+      // 確かめ直しでは、新しいトークンを作らない
+      expect(await exchanged.json()).toEqual({ reauthenticated: true });
+
+      expect((await post("/api/recovery-codes", {}, bearer)).status).toBe(200);
+    } finally {
+      await runInDurableObject(stub, (instance) => {
+        instance.now = () => Date.now();
+      });
+    }
+  });
+
+  it("AC-14-7 確かめ直しでも、アプリのセッションの id とパスキーが要る", async () => {
+    const registered = await registerFirstPasskey("app-reauth-invalid");
+    const browser = await (await get("/api/session", { cookie: registered.cookie })).json<{
+      id: string;
+    }>();
+    const codeChallenge = await pkceChallenge(newPkceVerifier());
+    for (const body of [
+      { port: PORT, codeChallenge, device: "mac", purpose: "reauth" },
+      { port: PORT, codeChallenge, device: "mac", purpose: "reauth", sessionId: "" },
+      { port: PORT, codeChallenge, device: "mac", purpose: "reauth", sessionId: browser.id },
+      { port: PORT, codeChallenge, device: "mac", purpose: "reauth", sessionId: "01JUNKNOWN" },
+    ]) {
+      expect((await post("/api/app/authorize/options", body)).status).toBe(400);
+    }
+  });
+
+  it("AC-14-10 無効にしたアプリのセッションは、確かめ直せない", async () => {
+    const registered = await registerFirstPasskey("app-reauth-revoked");
+    const tokens = await appLogin(registered.authenticator);
+    const app = await (
+      await get("/api/session", { authorization: `Bearer ${tokens.accessToken}` })
+    ).json<{ id: string }>();
+    expect((await del(`/api/sessions/${app.id}`, registered.cookie)).status).toBe(204);
+
+    const codeChallenge = await pkceChallenge(newPkceVerifier());
+    const res = await post("/api/app/authorize/options", {
+      port: PORT,
+      codeChallenge,
+      device: "mac",
+      purpose: "reauth",
+      sessionId: app.id,
+    });
+    expect(res.status).toBe(400);
   });
 });

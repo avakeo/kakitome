@@ -63,6 +63,7 @@ import {
   hasFreshReauth,
   hashToken,
   insertSession,
+  isActiveAppSession,
   isActiveSession,
   isTokenShape,
   listActiveSessions,
@@ -136,6 +137,7 @@ export type AppAuthorizeVerifyResult =
 
 export type AppTokenResult =
   | { ok: true; tokens: AppTokens }
+  | { ok: true; reauthenticated: true }
   | { ok: false; error: "invalid-request" | "invalid-code" };
 
 export type AppRefreshResult =
@@ -427,13 +429,30 @@ export class Board extends DurableObject<Env> {
     return { ok: true, ...issued };
   }
 
+  /** アプリのログインか、確かめ直しか。確かめ直しは、有効なアプリのセッションが要る（T-93）。 */
+  private appLoginPurpose(input: {
+    purpose?: unknown;
+    sessionId?: unknown;
+  }): { purpose: "login" | "reauth"; sessionId: string | null } | null {
+    const purpose = input.purpose ?? "login";
+    if (purpose === "login") return { purpose: "login", sessionId: null };
+    if (purpose !== "reauth") return null;
+    if (typeof input.sessionId !== "string") return null;
+    if (!isActiveAppSession(this.ctx.storage.sql, input.sessionId, this.now())) return null;
+    return { purpose: "reauth", sessionId: input.sessionId };
+  }
+
   /** アプリのログインのオプションを返す。パスキーで確かめる（AC-14-7）。 */
   async appAuthorizeOptions(input: {
     port: unknown;
     codeChallenge: unknown;
     device: unknown;
+    purpose?: unknown;
+    sessionId?: unknown;
   }): Promise<AppAuthorizeOptionsResult> {
+    const purpose = this.appLoginPurpose(input);
     if (
+      !purpose ||
       !isLoopbackPort(input.port) ||
       !isPkceValue(input.codeChallenge) ||
       !isAppDevice(input.device)
@@ -455,9 +474,13 @@ export class Board extends DurableObject<Env> {
     port: unknown;
     codeChallenge: unknown;
     device: unknown;
+    purpose?: unknown;
+    sessionId?: unknown;
     response: AuthenticationResponseJSON;
   }): Promise<AppAuthorizeVerifyResult> {
+    const purpose = this.appLoginPurpose(input);
     if (
+      !purpose ||
       !isLoopbackPort(input.port) ||
       !isPkceValue(input.codeChallenge) ||
       !isAppDevice(input.device)
@@ -474,9 +497,16 @@ export class Board extends DurableObject<Env> {
     const code = newToken();
     const codeHash = await hashToken(code);
     const device: AppDevice = input.device;
-    this.ctx.storage.transactionSync(() => {
+    const accepted = this.ctx.storage.transactionSync(() => {
       const sql = this.ctx.storage.sql;
       const now = this.now();
+      // パスキーを確かめている間に、セッションが無効になったかもしれない
+      if (
+        purpose.purpose === "reauth" &&
+        (!purpose.sessionId || !isActiveAppSession(sql, purpose.sessionId, now))
+      ) {
+        return false;
+      }
       touchCredential(sql, verified.credentialId, verified.counter, now);
       resetAttempts(sql);
       insertAppCode(
@@ -486,12 +516,14 @@ export class Board extends DurableObject<Env> {
           codeChallenge: input.codeChallenge as string,
           port: input.port as number,
           device,
-          purpose: "login",
-          sessionId: null,
+          purpose: purpose.purpose,
+          sessionId: purpose.sessionId,
         },
         now,
       );
+      return true;
     });
+    if (!accepted) return { ok: false, error: "invalid-request" };
     return { ok: true, code };
   }
 
@@ -509,12 +541,16 @@ export class Board extends DurableObject<Env> {
       hashToken(refreshToken),
     ]);
     const sql = this.ctx.storage.sql;
-    const accepted = this.ctx.storage.transactionSync(() => {
+    const accepted = this.ctx.storage.transactionSync((): "tokens" | "reauth" | null => {
       const now = this.now();
       const appCode = takeAppCode(sql, codeHash, now);
       // 検証値が違っても、コードは使用済みにする
-      if (appCode?.purpose !== "login" || appCode.codeChallenge !== challenge) {
-        return false;
+      if (!appCode || appCode.codeChallenge !== challenge) return null;
+      if (appCode.purpose === "reauth") {
+        // 確かめ直しでは新しいトークンを作らず、そのセッションの時刻だけを進める
+        if (!appCode.sessionId || !isActiveAppSession(sql, appCode.sessionId, now)) return null;
+        markReauth(sql, appCode.sessionId, now);
+        return "reauth";
       }
       insertSession(
         sql,
@@ -528,9 +564,10 @@ export class Board extends DurableObject<Env> {
         },
         now,
       );
-      return true;
+      return "tokens";
     });
-    if (!accepted) return { ok: false, error: "invalid-code" };
+    if (accepted === null) return { ok: false, error: "invalid-code" };
+    if (accepted === "reauth") return { ok: true, reauthenticated: true };
     return {
       ok: true,
       tokens: { accessToken, refreshToken, expiresIn: ACCESS_TOKEN_TTL_SECONDS },

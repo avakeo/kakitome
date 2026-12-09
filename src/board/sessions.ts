@@ -188,6 +188,19 @@ export function isActiveSession(sql: SqlStorage, id: string, now: number): boole
   );
 }
 
+/** 有効なアプリのセッションか（確かめ直しの戻り先に使う。T-93）。 */
+export function isActiveAppSession(sql: SqlStorage, id: string, now: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM sessions WHERE id = ? AND kind = 'app' AND revoked_at IS NULL AND expires_at > ?",
+        id,
+        now,
+      )
+      .toArray().length > 0
+  );
+}
+
 /** id で有効なセッションを探す（WebSocket の接続を受けるときに使う）。 */
 export function findActiveSessionById(
   sql: SqlStorage,

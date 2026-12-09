@@ -21,6 +21,8 @@ appRoutes.post("/authorize/options", async (c) => {
     port: body.port,
     codeChallenge: body.codeChallenge,
     device: body.device,
+    purpose: body.purpose,
+    sessionId: body.sessionId,
   });
   if (!result.ok) {
     return result.error === "locked"
@@ -37,6 +39,8 @@ appRoutes.post("/authorize/verify", async (c) => {
     port: body.port,
     codeChallenge: body.codeChallenge,
     device: body.device,
+    purpose: body.purpose,
+    sessionId: body.sessionId,
     response: body.response as unknown as AuthenticationResponseJSON,
   });
   if (!result.ok) {
@@ -64,6 +68,7 @@ appRoutes.post("/token", async (c) => {
       : problem(c, 401, "認可コードか PKCE の値が違います");
   }
   c.header("cache-control", "no-store");
+  if ("reauthenticated" in result) return c.json({ reauthenticated: true });
   return c.json(result.tokens);
 });
 

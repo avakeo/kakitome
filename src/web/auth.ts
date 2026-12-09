@@ -59,7 +59,7 @@ export function authMessage(problem: Problem): string {
 }
 
 /** パスキーの操作が取り消されたり、失敗したりしたとき。 */
-function passkeyMessage(error: unknown): string {
+export function passkeyMessage(error: unknown): string {
   if (error instanceof Error && error.name === "NotAllowedError") {
     return "パスキーの操作が取り消されたか、時間切れになりました";
   }
