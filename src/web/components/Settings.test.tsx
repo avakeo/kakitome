@@ -9,6 +9,7 @@ import { Settings } from "./Settings";
 function show(account = fakeAccount()) {
   const onLoggedOut = vi.fn();
   const onEnterModeChange = vi.fn();
+  const onScaleChange = vi.fn();
   render(
     <Settings
       account={account}
@@ -16,9 +17,11 @@ function show(account = fakeAccount()) {
       onLoggedOut={onLoggedOut}
       enterMode="submit"
       onEnterModeChange={onEnterModeChange}
+      scale={100}
+      onScaleChange={onScaleChange}
     />,
   );
-  return { account, onLoggedOut, onEnterModeChange };
+  return { account, onLoggedOut, onEnterModeChange, onScaleChange };
 }
 
 describe("設定の画面：上限と既定の寿命（T-73）", () => {
@@ -133,6 +136,25 @@ describe("設定の画面：パスキーと回復コード（T-73）", () => {
     fireEvent.click(await screen.findByRole("button", { name: "ログアウト" }));
     await waitFor(() => expect(onLoggedOut).toHaveBeenCalled());
     expect(account.logout).toHaveBeenCalled();
+  });
+});
+
+describe("設定の画面：文字と画面の大きさ（T-85）", () => {
+  it("AC-12-7 80%〜150% を 10% 刻みで選べ、いまの値を出す。サーバーには送らない", async () => {
+    const { account, onScaleChange } = show();
+    const slider = (await screen.findByLabelText("文字と画面の大きさ")) as HTMLInputElement;
+    expect([slider.type, slider.min, slider.max, slider.step, slider.value]).toEqual([
+      "range",
+      "80",
+      "150",
+      "10",
+      "100",
+    ]);
+    expect(screen.getByText("100%")).toBeTruthy();
+
+    fireEvent.input(slider, { target: { value: "120" } });
+    expect(onScaleChange).toHaveBeenCalledWith(120);
+    expect(account.putSettings).not.toHaveBeenCalled();
   });
 });
 

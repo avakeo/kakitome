@@ -444,3 +444,34 @@ describe("App と Enter の動き（T-76）", () => {
     expect(localStorage.getItem("kakitome.enter")).toBe("newline");
   });
 });
+
+describe("App と文字と画面の大きさ（T-85）", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    setVisibility("visible");
+  });
+  afterEach(() => {
+    document.documentElement.style.fontSize = "";
+  });
+
+  it("AC-12-7 設定のスライダーを動かすと、その場で :root に当たり、その端末に保存される", async () => {
+    const { sync, sockets } = fakeSync({ seq: 1 });
+    render(<App sync={sync} api={fakeApi()} account={fakeAccount()} />);
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    sockets[0]?.open();
+
+    fireEvent.click(screen.getByRole("button", { name: "設定" }));
+    const slider = (await screen.findByLabelText("文字と画面の大きさ")) as HTMLInputElement;
+    fireEvent.input(slider, { target: { value: "120" } });
+
+    expect(document.documentElement.style.fontSize).toBe("120%");
+    expect(screen.getByText("120%")).toBeTruthy();
+    expect(localStorage.getItem("kakitome.scale")).toBe("120");
+  });
+
+  it("AC-12-7 開き直したときも、その端末に保存した大きさで表示する", async () => {
+    localStorage.setItem("kakitome.scale", "130");
+    render(<App sync={fakeSync().sync} api={fakeApi()} account={fakeAccount()} />);
+    await waitFor(() => expect(document.documentElement.style.fontSize).toBe("130%"));
+  });
+});

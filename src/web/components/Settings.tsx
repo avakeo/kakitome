@@ -13,6 +13,7 @@ import type { ApiResult } from "../api";
 import { authMessage } from "../auth";
 import { ENTER_MODES, type EnterMode } from "../enter-mode";
 import { formatDateTime } from "../format";
+import { MAX_SCALE, MIN_SCALE, SCALE_STEP } from "../scale";
 import { RecoveryCodes } from "./RecoveryCodes";
 
 type Props = {
@@ -22,6 +23,9 @@ type Props = {
   /** この端末の Enter の動き。サーバーには置かない（AC-12-6）。 */
   enterMode: EnterMode;
   onEnterModeChange: (mode: EnterMode) => void;
+  /** この端末の文字と画面の大きさ（%）。サーバーには置かない（AC-12-7）。 */
+  scale: number;
+  onScaleChange: (scale: number) => void;
 };
 
 const LIFETIMES = LIFETIME_CHOICES;
@@ -39,7 +43,15 @@ function rangeMessage(error: SettingsError): string {
 }
 
 /** 設定の画面：上限、既定の寿命、パスキー、回復コード、ログイン中の端末（AC-12-1、AC-13-1）。 */
-export function Settings({ account, onClose, onLoggedOut, enterMode, onEnterModeChange }: Props) {
+export function Settings({
+  account,
+  onClose,
+  onLoggedOut,
+  enterMode,
+  onEnterModeChange,
+  scale,
+  onScaleChange,
+}: Props) {
   const [textKb, setTextKb] = useState("");
   const [imageMb, setImageMb] = useState("");
   const [lifetime, setLifetime] = useState<Lifetime>("24h");
@@ -194,6 +206,19 @@ export function Settings({ account, onClose, onLoggedOut, enterMode, onEnterMode
             ))}
           </select>
         </label>
+        <div class="scale-row">
+          <label for="scale">文字と画面の大きさ</label>
+          <input
+            id="scale"
+            type="range"
+            min={MIN_SCALE}
+            max={MAX_SCALE}
+            step={SCALE_STEP}
+            value={scale}
+            onInput={(e) => onScaleChange(Number(e.currentTarget.value))}
+          />
+          <output for="scale">{scale}%</output>
+        </div>
       </section>
 
       <section>

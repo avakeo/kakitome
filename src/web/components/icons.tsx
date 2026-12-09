@@ -6,9 +6,9 @@
  * DeleteIcon と EditIcon は Material Symbols（Google、Apache License 2.0）の delete と edit（outlined）。
  */
 
-type Props = { size?: number };
+type Props = { size?: number | string };
 
-export function CopyIcon({ size = 20 }: Props) {
+export function CopyIcon({ size = "1.25rem" }: Props) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
       <path
@@ -21,7 +21,7 @@ export function CopyIcon({ size = 20 }: Props) {
   );
 }
 
-export function SaveIcon({ size = 20 }: Props) {
+export function SaveIcon({ size = "1.25rem" }: Props) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
       <path
@@ -34,7 +34,7 @@ export function SaveIcon({ size = 20 }: Props) {
   );
 }
 
-export function DeleteIcon({ size = 20 }: Props) {
+export function DeleteIcon({ size = "1.25rem" }: Props) {
   return (
     <svg width={size} height={size} viewBox="0 -960 960 960" aria-hidden="true" focusable="false">
       <path
@@ -45,7 +45,7 @@ export function DeleteIcon({ size = 20 }: Props) {
   );
 }
 
-export function EditIcon({ size = 20 }: Props) {
+export function EditIcon({ size = "1.25rem" }: Props) {
   return (
     <svg width={size} height={size} viewBox="0 -960 960 960" aria-hidden="true" focusable="false">
       <path

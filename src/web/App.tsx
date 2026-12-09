@@ -14,6 +14,7 @@ import { filledSlots, SlotView } from "./components/SlotView";
 import { type EnterMode, loadEnterMode, saveEnterMode } from "./enter-mode";
 import { type ImageDeps, prepareImage } from "./image-prep";
 import { messageFor } from "./messages";
+import { applyScale, loadScale, saveScale } from "./scale";
 import { loadSlot, saveSlot } from "./slots";
 import { Sync } from "./sync";
 import { useNow } from "./use-now";
@@ -76,6 +77,7 @@ export function App({
   const state = useSync(sync);
   const [slot, setSlot] = useState(() => loadSlot(localStorage));
   const [enterMode, setEnterMode] = useState(() => loadEnterMode(localStorage));
+  const [scale, setScale] = useState(() => loadScale(localStorage));
   const now = useNow();
   const [notice, setNotice] = useState<string | null>(null);
   const [undo, setUndo] = useState<ItemView | null>(null);
@@ -103,6 +105,16 @@ export function App({
   const changeEnterMode = (mode: EnterMode) => {
     setEnterMode(mode);
     saveEnterMode(localStorage, mode);
+  };
+
+  // 選んだ大きさを、その場で画面に当てる（AC-12-7）。最初の描画の前は main.tsx が当てる。
+  useEffect(() => {
+    applyScale(document.documentElement, scale);
+  }, [scale]);
+
+  const changeScale = (next: number) => {
+    setScale(next);
+    saveScale(localStorage, next);
   };
 
   const select = (next: number) => {
@@ -266,6 +278,8 @@ export function App({
         onLoggedOut={() => onUnauthorized?.()}
         enterMode={enterMode}
         onEnterModeChange={changeEnterMode}
+        scale={scale}
+        onScaleChange={changeScale}
       />
     );
   }
