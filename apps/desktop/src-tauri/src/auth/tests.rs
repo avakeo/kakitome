@@ -379,3 +379,10 @@ fn ac_14_7_待っている間にもう一度ログインを始めたら_前の�
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].0, "CODE2");
 }
+
+#[test]
+fn ac_14_9_https_のサーバーには_os_の_tls_でつなぐ() {
+    // 入れている TLS は native-tls だけ。既定の Rustls のままだと、https に送った時点で落ちる
+    let api = HttpTokenApi::new("https://kakitome.example").unwrap();
+    assert_eq!(api.tls_provider(), ureq::tls::TlsProvider::NativeTls);
+}

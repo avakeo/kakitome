@@ -40,11 +40,21 @@ impl HttpTokenApi {
     pub fn new(base: &str) -> Result<Self, AuthError> {
         let base = base.trim_end_matches('/').to_string();
         Url::parse(&base).map_err(|error| AuthError::Login(error.to_string()))?;
+        // 入れている TLS は native-tls（OS の TLS）だけ。ureq の既定は Rustls なので、明示する
+        let tls = ureq::tls::TlsConfig::builder()
+            .provider(ureq::tls::TlsProvider::NativeTls)
+            .build();
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(20)))
+            .tls_config(tls)
             .build()
             .into();
         Ok(Self { base, agent })
+    }
+
+    /** https でつなぐときに使う TLS の実装。 */
+    pub fn tls_provider(&self) -> ureq::tls::TlsProvider {
+        self.agent.config().tls_config().provider()
     }
 
     fn post<T: DeserializeOwned>(&self, path: &str, body: &impl Serialize) -> Result<T, ApiError> {
