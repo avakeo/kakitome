@@ -34,6 +34,17 @@
         "bindings": [{ "name": "BOARD", "class_name": "Board" }]
       },
       "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "kakitome-images" }]
+    },
+    // 配る形（デスクトップアプリが公開に使う。design.md 15 章）。アドレスは書かず、
+    // アプリが wrangler deploy --var RP_ID:... --var ORIGINS:... で渡す。渡さなければ Worker は 503 を返す
+    "selfhost": {
+      "name": "kakitome",
+      "vars": {},
+      "secrets": { "required": ["SETUP_TOKEN"] },
+      "durable_objects": {
+        "bindings": [{ "name": "BOARD", "class_name": "Board" }]
+      },
+      "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "kakitome-images" }]
     }
   }
 }

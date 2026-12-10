@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:desktop": "vite build --mode desktop",
+    "build:selfhost": "node scripts/check-deploy-config.ts selfhost && CLOUDFLARE_ENV=selfhost vite build",
     "desktop:dev": "pnpm run build:desktop && pnpm --dir apps/desktop exec tauri dev",
     "desktop:test": "cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml",
     "desktop:lint": "cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings",

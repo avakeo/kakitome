@@ -48,3 +48,30 @@ export function productionProblems(config: Config): string[] {
   }
   return problems;
 }
+
+type Env = {
+  vars?: Record<string, string>;
+  secrets?: { required?: string[] };
+  durable_objects?: { bindings?: { name: string }[] };
+  r2_buckets?: { binding: string }[];
+};
+
+/** 配る形の設定（env.selfhost）のおかしいところを返す。アプリが公開に使う（design.md 15 章）。 */
+export function selfhostProblems(config: { env?: { selfhost?: Env } }): string[] {
+  const env = config.env?.selfhost;
+  if (!env) return ["wrangler.jsonc に env.selfhost がありません"];
+  const problems: string[] = [];
+  if (env.vars?.RP_ID !== undefined || env.vars?.ORIGINS !== undefined) {
+    problems.push("env.selfhost には RP_ID と ORIGINS を書かない（アプリが --var で渡す）");
+  }
+  if (!env.durable_objects?.bindings?.some((b) => b.name === "BOARD")) {
+    problems.push("env.selfhost に Durable Object の BOARD がありません");
+  }
+  if (!env.r2_buckets?.some((b) => b.binding === "IMAGES")) {
+    problems.push("env.selfhost に R2 の IMAGES がありません");
+  }
+  if (!env.secrets?.required?.includes("SETUP_TOKEN")) {
+    problems.push("env.selfhost の secrets.required に SETUP_TOKEN がありません");
+  }
+  return problems;
+}

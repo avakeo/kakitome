@@ -559,7 +559,7 @@ ADR-10 で決めた形。受け入れ条件は spec.md の F15。wrangler の動
 |---|---|
 | Node | wrangler を動かす実行ファイル。Tauri の sidecar（`externalBin`）として、OS と CPU ごとに入れる |
 | wrangler | package.json と同じ版。`node_modules` ごと resources に入れる |
-| Worker のビルド | `vite build --mode selfhost` で作った Worker と画面のファイル、ビルドが書き出す wrangler の設定。アプリの版と同じコミットから作る |
+| Worker のビルド | `pnpm run build:selfhost`（`CLOUDFLARE_ENV=selfhost vite build`）で作った Worker と画面のファイル、ビルドが書き出す wrangler の設定。アプリの版と同じコミットから作る |
 
 ### 公開の手順
 

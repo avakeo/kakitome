@@ -158,7 +158,7 @@
 | ID | 作業 | 完了の定義 | 依存 |
 |---|---|---|---|
 | T-100 | 試し：本物のアカウントで、design.md 15 章の wrangler の動き（スコープ、`wrangler whoami --json`、`wrangler auth token` でのサブドメインの取得、`--secrets-file`、R2 が有効でないときのエラー）を確かめる。違えば design.md を直す | 結果を design.md 15 章に書く（人が `wrangler login` を許可する）。人の手が要るので、T-101 からの実装と並べて進め、違いが見つかったら直す | T-97 |
-| T-101 | Worker：`env.selfhost` の設定、`vite build --mode selfhost`、`RP_ID` が空なら 503、`/api/health` に版を足す。`scripts/check-deploy-config.ts` で `env.selfhost` を確かめる | AC-15-4 の Worker の部分のテストが通る。`pnpm run deploy` は今までどおり `env.production` を使う | T-97 |
+| T-101 | Worker：`env.selfhost` の設定、`pnpm run build:selfhost`、`RP_ID` が空なら 503、`/api/health` に版を足す。`scripts/check-deploy-config.ts` で `env.selfhost` を確かめる | AC-15-4 の Worker の部分のテストが通る。`pnpm run deploy` は今までどおり `env.production` を使う | T-97 |
 | T-102 | 画面：最初の登録の画面が `#setup-token=` を読み、入力欄に入れてアドレスから消す | AC-15-6 の画面のテストが通る | T-101 |
 | T-103 | アプリ：つなぐ先を設定ファイルから読む（Rust の `API_BASE`、画面の宛先、CSP）。「公開済みのサーバーにつなぐ」と、つなぐ先の変更 | AC-15-1、AC-15-10、AC-15-12 のテストが通る | T-101 |
 | T-104 | アプリ：公開の手順（setup モジュール）。偽の wrangler で、順番、飛ばし方、止まったときの後片付けを確かめる | AC-15-2〜AC-15-5、AC-15-7〜AC-15-9 の `cargo test` が通る | T-103 |
