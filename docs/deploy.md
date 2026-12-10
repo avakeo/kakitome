@@ -88,11 +88,12 @@ pnpm run deploy
 
 ## workers.dev にしたことで変わること
 
-design.md 7 章では、ログインの API（`/api/auth/*`）に Cloudflare の Rate Limiting のルールをかけると決めていた。このルールは自分のドメインにしかかけられないので、workers.dev では使えない。
+design.md 7 章では、はじめ、ログインの API（`/api/auth/*`）に Cloudflare の Rate Limiting のルールをかけると決めていた。このルールは自分のドメインにしかかけられないので、workers.dev では使えない。
 
 - Durable Object の中の締め出し（5 回続けて失敗したら 15 分。AC-8-12）は、今までどおり働く
 - 失敗の数は全体で 1 つなので、他人が失敗を続けると、持ち主も新しい端末でログインできない時間が続く。ログイン済みの端末は使える
-- Worker の Rate Limiting の API（`ratelimits` の binding）なら workers.dev でも使える。足すかどうかは docs/tasks.md の「気づいたこと」に書いた
+- 代わりに、Worker の Rate Limiting の API（wrangler.jsonc の `ratelimits` の `AUTH_LIMITER`）で、`/api/auth/*` を IP ごとに 1 分 10 回までにしている。Cloudflare のダッシュボードでの設定は要らない
+- 1 つの IP からでも 5 回は失敗できるので、上の締め出しを他人に使われることは、これでは防げない
 
 ## 新しい版にする（する人: 人）
 

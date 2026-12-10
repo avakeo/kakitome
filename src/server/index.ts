@@ -8,6 +8,7 @@ import { requireConfigured } from "./configured";
 import { cors } from "./cors";
 import { imageRoutes } from "./image-routes";
 import { itemRoutes } from "./item-routes";
+import { limitAuth } from "./rate-limit";
 import { checkOrigin, securityHeaders } from "./security";
 import { wsRoutes } from "./ws-routes";
 
@@ -17,6 +18,7 @@ const app = new Hono<AppEnv>();
 
 app.use("*", securityHeaders);
 app.use("*", requireConfigured);
+app.use("/api/auth/*", limitAuth);
 app.use("/api/*", cors);
 app.use("/api/*", checkOrigin);
 app.use("/api/*", requireSession);

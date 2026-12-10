@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseJsonc, productionProblems, selfhostProblems } from "./deploy-config.ts";
+import {
+  parseJsonc,
+  productionProblems,
+  rateLimitProblems,
+  selfhostProblems,
+} from "./deploy-config.ts";
 
 const config = (rpId: string, origins: string) => ({
   env: { production: { vars: { RP_ID: rpId, ORIGINS: origins } } },
@@ -78,6 +83,31 @@ describe("配る形の設定の確かめ（T-101）", () => {
       "env.selfhost に Durable Object の BOARD がありません",
       "env.selfhost に R2 の IMAGES がありません",
       "env.selfhost の secrets.required に SETUP_TOKEN がありません",
+    ]);
+  });
+});
+
+describe("ログインの API の Rate Limiting の設定（design.md 7 章）", () => {
+  const limiter = { name: "AUTH_LIMITER", namespace_id: "1001", simple: { limit: 10, period: 60 } };
+
+  it("AC-8-12 wrangler.jsonc は、上と production と selfhost のどれにも AUTH_LIMITER がある", () => {
+    const text = readFileSync(join(import.meta.dirname, "..", "wrangler.jsonc"), "utf8");
+    expect(rateLimitProblems(parseJsonc(text) as Parameters<typeof rateLimitProblems>[0])).toEqual(
+      [],
+    );
+  });
+
+  it("AC-8-12 env に AUTH_LIMITER がなければ止める。ratelimits は env に引き継がれない", () => {
+    expect(
+      rateLimitProblems({
+        ratelimits: [limiter],
+        env: { production: { ratelimits: [limiter] }, selfhost: {} },
+      }),
+    ).toEqual(["env.selfhost の ratelimits に AUTH_LIMITER がありません"]);
+    expect(rateLimitProblems({ env: { production: {}, selfhost: {} } })).toEqual([
+      "wrangler.jsonc の ratelimits に AUTH_LIMITER がありません",
+      "env.production の ratelimits に AUTH_LIMITER がありません",
+      "env.selfhost の ratelimits に AUTH_LIMITER がありません",
     ]);
   });
 });
