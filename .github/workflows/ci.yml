@@ -42,6 +42,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # 窓に入れる画面を先に作る（tauri.conf.json の frontendDist）
       - run: pnpm run build:desktop
+      # tauri.conf.json の resources に入れる公開の道具（T-107）。ないと Rust のビルドが止まる
+      - run: pnpm run prepare:selfhost
       - run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
       - run: cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets --locked -- -D warnings
       - run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --locked

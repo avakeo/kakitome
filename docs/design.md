@@ -428,7 +428,7 @@ docs/
   - 自作の OAuth クライアントで Cloudflare の API を呼ぶ：アプリは軽くなるが、上のドメインの費用がかかる。`127.0.0.1` への戻り先を使えるか、R2 や Workers のスコープがあるかも、公式ドキュメントに書かれていない
   - 使う人が API トークンを作って貼る：ログインだけでは終わらない
   - Workers Builds だけ：自分の公開は楽になるが、ほかの人が立てる仕組みにはならない
-- **代わりに受け入れること**：配るファイルが Node の分（数十 MB）大きくなる。wrangler の版はアプリの版に合わせて固定し、Worker を更新するときもアプリから行う
+- **代わりに受け入れること**：配るファイルが Node と wrangler の分（展開して約 400MB）大きくなる。wrangler の版はアプリの版に合わせて固定し、Worker を更新するときもアプリから行う
 
 ---
 
@@ -546,7 +546,7 @@ ADR-10 で決めた形。受け入れ条件は spec.md の F15。wrangler の動
  └─ Rust の部分: 公開の手順を順に動かす（setup モジュール）
       │  子のプロセスとして動かす
       ▼
-    アプリに入れた Node + wrangler（sidecar）
+    アプリに入れた Node + wrangler
       │  WRANGLER の設定の置き場所は、アプリ専用の一時フォルダーにする
       ▼
     Cloudflare（その人のアカウント）
@@ -557,8 +557,8 @@ ADR-10 で決めた形。受け入れ条件は spec.md の F15。wrangler の動
 
 | もの | 中身 |
 |---|---|
-| Node | wrangler を動かす実行ファイル。Tauri の sidecar（`externalBin`）として、OS と CPU ごとに入れる |
-| wrangler | package.json と同じ版。`node_modules` ごと resources に入れる |
+| Node | wrangler を動かす実行ファイル。ビルドに使った Node をそのまま入れる（約 130MB）。OS と CPU ごとにビルドする |
+| wrangler | package.json と同じ版。`node_modules` ごと入れる（約 270MB）。wrangler は起動のときに workerd を読むので、公開にしか使わなくても外せない |
 | Worker のビルド | `pnpm run build:selfhost`（`CLOUDFLARE_ENV=selfhost vite build`）で作った Worker と画面のファイル、ビルドが書き出す wrangler の設定。アプリの版と同じコミットから作る |
 
 ### 公開の手順

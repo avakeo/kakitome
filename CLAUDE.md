@@ -22,6 +22,7 @@
 | `pnpm run typecheck` | `wrangler types` で型を作ってから、web・worker・設定ファイルの 3 つを型チェックする |
 | `pnpm run lint`、`pnpm run format` | Biome の検査と整形 |
 | `pnpm run e2e` | E2E（Playwright、Chromium の仮想の認証器）。5174 番で開発サーバーを別に立て、保存先 `.wrangler/e2e-state` を毎回消して最初の登録から始める。初回は `pnpm exec playwright install chromium` が要る |
+| `pnpm run prepare:selfhost` | デスクトップアプリに入れる公開の道具（Node、wrangler、Worker のビルド）を apps/desktop/src-tauri/selfhost/ に作る。ないと Rust のビルドが止まる。`desktop:dev` は先にこれを動かす |
 | `pnpm run build`、`pnpm run size` | ビルドと、最初に読み込む JavaScript の大きさの検査（gzip で 50KB 以下） |
 
 ## ディレクトリ
