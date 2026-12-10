@@ -1,0 +1,380 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  line-height: 1.6;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+h1 {
+  font-size: 1.1rem;
+  margin: 0 0 0.75rem;
+}
+
+.dots {
+  display: flex;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.dot {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  border: 3px solid transparent;
+  padding: 0;
+  cursor: pointer;
+  opacity: 0.55;
+}
+
+/* 項目のないスロット（AC-1-6）。枠の内側を背景の色で覆い、スロットの色の輪だけを残す */
+.dot.empty {
+  box-shadow: inset 0 0 0 1rem Canvas;
+}
+
+/* いま開いているスロット（AC-1-3）。中が空いていても見分けられるよう、外側に輪を足す */
+.dot.current {
+  opacity: 1;
+  outline: 2px solid CanvasText;
+  outline-offset: 2px;
+}
+
+.items {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.item {
+  position: relative;
+  border: 1px solid color-mix(in srgb, CanvasText 20%, transparent);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* 押すとコピーする（AC-4-4） */
+.item-copyable {
+  cursor: pointer;
+  /* 1 行のメモでも、右上のボタンと下の行がぶつからない高さにする */
+  display: flex;
+  flex-direction: column;
+  min-height: 5.5rem;
+  box-sizing: border-box;
+}
+
+.item-copyable:hover {
+  border-color: color-mix(in srgb, CanvasText 40%, transparent);
+}
+
+.empty {
+  opacity: 0.7;
+}
+
+/* コピーと削除は、カードの右上に中身へ重ねて置く */
+.item-actions {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  position: absolute;
+  top: 0.375rem;
+  right: 0.375rem;
+  display: flex;
+  gap: 0.25rem;
+  white-space: normal;
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, CanvasText 20%, transparent);
+  border-radius: 0.375rem;
+  /* 下の文字や画像の上でも見えるように、背景色で塗る */
+  background: color-mix(in srgb, Canvas 85%, transparent);
+  color: CanvasText;
+  cursor: pointer;
+}
+
+.icon-button:hover {
+  background: Canvas;
+  border-color: color-mix(in srgb, CanvasText 45%, transparent);
+}
+
+.icon-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.offline {
+  margin: 0 0 0.75rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, orange 25%, transparent);
+}
+
+.composer {
+  display: grid;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.composer textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  resize: vertical;
+}
+
+.composer-actions {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
+.error {
+  margin: 0;
+  color: rgb(220, 38, 38);
+}
+
+.item-body {
+  white-space: pre-wrap;
+}
+
+.item-body.collapsed::after,
+.item-markdown.collapsed::after {
+  content: "…";
+  display: block;
+  opacity: 0.6;
+}
+
+.item-footer {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 0.25rem;
+  font-size: 0.85rem;
+}
+
+/* カードの高さが余ったら、下の行をカードの下端に寄せる */
+.item-copyable .item-footer {
+  margin-top: auto;
+}
+
+.remaining {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  opacity: 0.7;
+}
+
+/* 寿命の残りの割合（AC-6-7）。上から時計回りに、残っている分を塗る */
+.remaining-pie {
+  width: 0.9em;
+  height: 0.9em;
+  box-sizing: border-box;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  background: conic-gradient(currentColor calc(var(--remaining) * 1turn), transparent 0);
+}
+
+button.link {
+  background: none;
+  border: none;
+  padding: 0;
+  text-decoration: underline;
+  cursor: pointer;
+  color: inherit;
+}
+
+.notice {
+  position: fixed;
+  left: 50%;
+  bottom: 1.5rem;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.4rem 1rem;
+  border-radius: 999px;
+  background: CanvasText;
+  color: Canvas;
+}
+
+.item textarea {
+  width: 100%;
+  min-height: 5em;
+  font: inherit;
+}
+
+.undo {
+  position: fixed;
+  bottom: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.5rem 1rem;
+  border-radius: 0.5rem;
+  background: #333;
+  color: #fff;
+}
+
+.item-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.25rem;
+}
+
+.file-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid currentColor;
+  border-radius: 0.25rem;
+  cursor: pointer;
+}
+
+.file-button.disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.file-button input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.pending .item {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.item-markdown {
+  overflow-wrap: anywhere;
+  /* カードは元の文字のために改行をそのまま出す。Markdown の HTML の改行は詰める */
+  white-space: normal;
+}
+
+.item-markdown > :first-child {
+  margin-top: 0;
+}
+
+.item-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.item-markdown table {
+  border-collapse: collapse;
+}
+
+.item-markdown th,
+.item-markdown td {
+  border: 1px solid #ccc;
+  padding: 0.25rem 0.5rem;
+}
+
+.item-markdown pre {
+  overflow-x: auto;
+  padding: 0.5rem;
+  background: #f4f4f4;
+}
+
+.login,
+.center {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.login form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.login-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.codes {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: 0.25rem 1.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.app-head,
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+
+.settings-form label {
+  display: flex;
+  flex-direction: column;
+}
+
+.rows {
+  padding: 0;
+  list-style: none;
+}
+
+.rows li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid #ddd;
+}
+
+.rows .meta {
+  font-size: 0.85em;
+  color: #666;
+}
+
+.current {
+  margin-left: 0.5rem;
+  font-size: 0.85em;
+}

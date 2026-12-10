@@ -4,9 +4,23 @@
 # 依存と生成物
 node_modules/
 dist/
+dist-desktop/
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
+# Playwright の結果
+test-results/
+playwright-report/
 .wrangler/
 
 # 秘密の値
 .env
 .env.*
 .dev.vars
+
+# wrangler types が作る型（pnpm run types で作り直す）
+worker-configuration.d.ts
+
+# 手元に置いたデザインの素材（必要なアイコンだけを src/web/components/icons.tsx に写して使う）
+designsystem-assets/
+designsystem-assets.zip
+__MACOSX/
