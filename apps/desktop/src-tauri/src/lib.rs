@@ -10,6 +10,7 @@ use tauri_plugin_positioner::{Position, WindowExt as PositionerWindowExt};
 
 pub mod auth;
 pub mod server;
+pub mod setup;
 
 /// アプリがつなぐサーバーと、そのログイン。サーバーは server.json から読む（design.md 15 章）。
 struct Connection {
