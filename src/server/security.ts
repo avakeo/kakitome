@@ -39,8 +39,10 @@ export const checkOrigin: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (!skipOrigin && !isAllowedOrigin(c.env, origin)) {
     return problem(c, 403, "このオリジンからの書き込みは受け付けません");
   }
-  // 本文があるときだけ、種類を確かめる（本文のない POST は中身を見ない）
-  if (BODY_METHODS.has(c.req.method) && c.req.raw.body !== null) {
+  // 本文があるときだけ、種類を確かめる（本文のない POST は中身を見ない）。
+  // WebKit（mac のアプリ）は本文のない POST も、長さ 0 の本文として送る
+  const hasBody = c.req.raw.body !== null && c.req.header("content-length") !== "0";
+  if (BODY_METHODS.has(c.req.method) && hasBody) {
     const type = (c.req.header("content-type") ?? "").toLowerCase();
     if (!type.startsWith("application/json") && !type.startsWith("multipart/form-data")) {
       return problem(c, 415, "本文は JSON かマルチパートで送ってください");

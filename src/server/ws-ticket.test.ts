@@ -31,6 +31,21 @@ describe("WebSocket のチケット（T-92）", () => {
     expect(conn.ws).not.toBeNull();
   });
 
+  it("AC-14-6 本文が空の POST（WebKit が Content-Length: 0 で送る）でも、チケットを取れる", async () => {
+    const { tokens } = await appTokensForTest("ws-ticket-empty-body");
+    const res = await exports.default.fetch(`${ORIGIN}/api/ws/ticket`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${tokens.accessToken}`,
+        origin: APP_ORIGIN,
+        "content-type": "text/plain;charset=UTF-8",
+        "content-length": "0",
+      },
+      body: "",
+    });
+    expect(res.status).toBe(200);
+  });
+
   it("AC-14-6 チケットは 1 回だけ使える", async () => {
     const { ticket } = await ticketForTest("ws-ticket-once");
 
