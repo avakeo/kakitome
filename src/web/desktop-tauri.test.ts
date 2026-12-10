@@ -90,10 +90,12 @@ describe("デスクトップのつなぐサーバーと公開（T-103、T-105）
     await server.address();
     await server.connect("https://kakitome.me.workers.dev");
     await server.forget();
-    expect(mocks.invoke.mock.calls.slice(-3)).toEqual([
+    await server.updateNeed?.();
+    expect(mocks.invoke.mock.calls.slice(-4)).toEqual([
       ["server_address"],
       ["connect_server", { address: "https://kakitome.me.workers.dev" }],
       ["forget_server"],
+      ["server_update_need"],
     ]);
   });
 
@@ -107,6 +109,11 @@ describe("デスクトップのつなぐサーバーと公開（T-103、T-105）
       ["choose_account", { id: "acc1" }],
       ["choose_account", { id: null }],
     ]);
+  });
+
+  it("T-108 更新は、更新の Rust の命令を呼ぶ", async () => {
+    await tauriPublish("update").publish();
+    expect(mocks.invoke.mock.calls.at(-1)).toEqual(["update_server"]);
   });
 
   it("AC-15-2 段階とアカウントの一覧は、Rust のイベントで受け取る", async () => {

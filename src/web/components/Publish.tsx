@@ -39,6 +39,23 @@ type Props = {
   onCancel: () => void;
   /** 公開が終わった画面に足すもの（T-106 の QR コード）。 */
   doneExtra?: (address: string) => ComponentChildren;
+  /** 更新では設定トークンを入れ直さず、最初の登録も開かない（T-108）。 */
+  mode?: "publish" | "update";
+};
+
+const WORDS = {
+  publish: {
+    title: "Cloudflare に公開する",
+    start: "Cloudflare にログインして公開する",
+    done: "公開しました",
+    next: "使い始める",
+  },
+  update: {
+    title: "サーバーを更新する",
+    start: "Cloudflare にログインして更新する",
+    done: "更新しました",
+    next: "メモに戻る",
+  },
 };
 
 type Screen =
@@ -48,7 +65,9 @@ type Screen =
   | { name: "done"; address: string };
 
 /** 公開の画面（AC-15-2、AC-15-3、AC-15-8）。 */
-export function Publish({ bridge, onDone, onCancel, doneExtra }: Props) {
+export function Publish({ bridge, onDone, onCancel, doneExtra, mode = "publish" }: Props) {
+  const words = WORDS[mode];
+  const stages = mode === "update" ? STAGES.filter((s) => s.stage !== "register") : STAGES;
   const [screen, setScreen] = useState<Screen>({ name: "start" });
   const [stage, setStage] = useState<SetupStage | null>(null);
   const [accounts, setAccounts] = useState<SetupAccount[] | null>(null);
@@ -93,37 +112,48 @@ export function Publish({ bridge, onDone, onCancel, doneExtra }: Props) {
   if (screen.name === "done") {
     return (
       <main class="login">
-        <h1>公開しました</h1>
+        <h1>{words.done}</h1>
         <p>{screen.address}</p>
-        <p>ブラウザで最初の登録の画面が開きます。パスキーを登録し、回復コードを保存してください</p>
+        {mode === "publish" ? (
+          <p>
+            ブラウザで最初の登録の画面が開きます。パスキーを登録し、回復コードを保存してください
+          </p>
+        ) : null}
         {doneExtra?.(screen.address)}
         <button type="button" onClick={() => onDone(screen.address)}>
-          使い始める
+          {words.next}
         </button>
       </main>
     );
   }
 
-  const current = stage ? STAGES.findIndex((s) => s.stage === stage) : -1;
+  const current = stage ? stages.findIndex((s) => s.stage === stage) : -1;
 
   return (
     <main class="login">
-      <h1>Cloudflare に公開する</h1>
+      <h1>{words.title}</h1>
       {screen.name === "start" ? (
         <>
-          <p>
-            あなたの Cloudflare のアカウントに、自分用の kakitome
-            を公開します。無料の範囲で動きます。ブラウザで Cloudflare
-            にログインして許可すると、あとはアプリが進めます
-          </p>
+          {mode === "publish" ? (
+            <p>
+              あなたの Cloudflare のアカウントに、自分用の kakitome
+              を公開します。無料の範囲で動きます。ブラウザで Cloudflare
+              にログインして許可すると、あとはアプリが進めます
+            </p>
+          ) : (
+            <p>
+              サーバーの版がアプリと合いません。前に公開した Cloudflare
+              のアカウントでログインすると、アプリと同じ版に更新します。メモと画像は残ります
+            </p>
+          )}
           <button type="button" onClick={() => void start()}>
-            Cloudflare にログインして公開する
+            {words.start}
           </button>
         </>
       ) : null}
       {screen.name !== "start" ? (
         <ol class="stages" aria-label="公開の段階">
-          {STAGES.map((s, index) => (
+          {stages.map((s, index) => (
             <li
               key={s.stage}
               class={index < current ? "done" : undefined}

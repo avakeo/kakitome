@@ -2,7 +2,7 @@
 
 kakitome を Cloudflare の workers.dev に、コマンドで手で公開する手順。アカウントと秘密の値は人だけが扱う。
 
-デスクトップアプリを使う人は、この手順の代わりに、アプリを開いて「Cloudflare に公開する」を押せばよい（design.md 15 章、T-100〜T-109 で作る）。ここに書いた手順は、`kakitome.avakeo.workers.dev` のように、リポジトリから手で公開するときに使う。
+デスクトップアプリを使う人は、この手順の代わりに、アプリを開いて「Cloudflare に公開する」を押せばよい（design.md 15 章、T-100〜T-109 で作る）。アプリから公開したサーバーは、版が合わなくなったらアプリの「サーバーを更新する」で更新する（T-108）。ここに書いた手順は、`kakitome.avakeo.workers.dev` のように、リポジトリから手で公開するときに使う。
 各手順の「する人」が「Claude」のものは、人が値を伝えれば Claude が行う。
 
 ## 公開するアドレス
@@ -93,6 +93,16 @@ design.md 7 章では、ログインの API（`/api/auth/*`）に Cloudflare の
 - Durable Object の中の締め出し（5 回続けて失敗したら 15 分。AC-8-12）は、今までどおり働く
 - 失敗の数は全体で 1 つなので、他人が失敗を続けると、持ち主も新しい端末でログインできない時間が続く。ログイン済みの端末は使える
 - Worker の Rate Limiting の API（`ratelimits` の binding）なら workers.dev でも使える。足すかどうかは docs/tasks.md の「気づいたこと」に書いた
+
+## 新しい版にする（する人: 人）
+
+デスクトップアプリが「`pnpm run deploy` を動かして更新してください」と出したときも、この手順で更新する。設定トークンは入れ直さない。メモと画像、登録したパスキーは残る。
+
+```bash
+git pull
+pnpm install
+pnpm run deploy
+```
 
 ## うまくいかないとき
 

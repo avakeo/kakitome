@@ -111,11 +111,51 @@ pub trait Cloudflare: Send + Sync {
     fn worker_exists(&self, token: &str, account: &str, name: &str) -> Result<bool, SetupError>;
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Publish,
+    Update,
+}
+
 /// 前にこのアプリが公開した印。同じ名前の Worker でも、自分が公開したものなら続ける（design.md 15 章）。
 #[derive(Debug, Serialize, Deserialize)]
 struct Marker {
     account_id: String,
     address: String,
+}
+
+/// サーバーとアプリの API の版を比べた結果（T-108、design.md 15 章「Worker の更新」）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateNeed {
+    /// 版が同じ
+    None,
+    /// サーバーが古い。前にこのアプリが公開したので、アプリから更新できる
+    Update,
+    /// サーバーが古い。手で公開したので、`pnpm run deploy` で更新してもらう
+    Manual,
+    /// サーバーのほうが新しい。アプリを更新してもらう
+    App,
+}
+
+/// `/api/health` が返した版と、このアプリが公開した印から、更新が要るかを決める。
+pub fn update_need(server_api: u32, marker: &Path, address: &str) -> UpdateNeed {
+    use std::cmp::Ordering;
+    match server_api.cmp(&crate::server::API_VERSION) {
+        Ordering::Equal => UpdateNeed::None,
+        Ordering::Greater => UpdateNeed::App,
+        Ordering::Less => {
+            let ours = fs::read_to_string(marker)
+                .ok()
+                .and_then(|text| serde_json::from_str::<Marker>(&text).ok())
+                .is_some_and(|marker| marker.address == address);
+            if ours {
+                UpdateNeed::Update
+            } else {
+                UpdateNeed::Manual
+            }
+        }
+    }
 }
 
 pub struct Setup {
@@ -199,17 +239,27 @@ fn reason(output: &Output) -> String {
 impl Setup {
     /// 公開する。成功したら公開したアドレスを返す。成功しても失敗しても後片付けをする（AC-15-9）。
     pub fn publish(&self, hooks: &Hooks<'_>) -> Result<String, SetupError> {
+        self.run(hooks, Mode::Publish)
+    }
+
+    /// 前にこのアプリが公開した Worker を、アプリと同じ版にする（T-108）。
+    /// 設定トークンは入れ直さない。前の秘密の値が残る。
+    pub fn update(&self, hooks: &Hooks<'_>) -> Result<String, SetupError> {
+        self.run(hooks, Mode::Update)
+    }
+
+    fn run(&self, hooks: &Hooks<'_>, mode: Mode) -> Result<String, SetupError> {
         let _ = fs::remove_dir_all(&self.work_dir);
         let result = fs::create_dir_all(&self.work_dir)
             .map_err(|error| SetupError::File(error.to_string()))
-            .and_then(|()| self.steps(hooks));
+            .and_then(|()| self.steps(hooks, mode));
         (hooks.progress)(Stage::Cleanup);
         let _ = self.wrangler.run(&args(&["logout"]), None);
         let _ = fs::remove_dir_all(&self.work_dir);
         result
     }
 
-    fn steps(&self, hooks: &Hooks<'_>) -> Result<String, SetupError> {
+    fn steps(&self, hooks: &Hooks<'_>, mode: Mode) -> Result<String, SetupError> {
         // 1. ログイン（ブラウザが開く）
         (hooks.progress)(Stage::Login);
         let mut login = args(&["login", "--scopes"]);
@@ -292,13 +342,7 @@ impl Setup {
         // 6、7. 設定トークンを作り、公開する（AC-15-5）
         (hooks.progress)(Stage::Deploy);
         self.save_marker(account, &address)?;
-        let setup_token = new_setup_token();
-        let secrets = self.work_dir.join("secrets.json");
-        write_private(
-            &secrets,
-            &serde_json::json!({ "SETUP_TOKEN": setup_token }).to_string(),
-        )?;
-        let deploy = vec![
+        let mut deploy = vec![
             "deploy".to_string(),
             "--config".to_string(),
             self.worker_config.to_string_lossy().into_owned(),
@@ -308,15 +352,31 @@ impl Setup {
             format!("RP_ID:{host}"),
             "--var".to_string(),
             format!("ORIGINS:{address}"),
-            "--secrets-file".to_string(),
-            secrets.to_string_lossy().into_owned(),
         ];
+        // 更新では入れ直さない。新しい設定トークンがあると、登録し直してパスキーを消せてしまう（AC-8-7）
+        let secrets = self.work_dir.join("secrets.json");
+        let setup_token = match mode {
+            Mode::Publish => {
+                let token = new_setup_token();
+                write_private(
+                    &secrets,
+                    &serde_json::json!({ "SETUP_TOKEN": token }).to_string(),
+                )?;
+                deploy.push("--secrets-file".to_string());
+                deploy.push(secrets.to_string_lossy().into_owned());
+                Some(token)
+            }
+            Mode::Update => None,
+        };
         let output = self.wrangler.run(&deploy, Some(account));
         let _ = fs::remove_file(&secrets);
         if !output.ok {
             return Err(SetupError::Command(reason(&output)));
         }
         self.wait_until_ready(&address)?;
+        let Some(setup_token) = setup_token else {
+            return Ok(address);
+        };
 
         // 8. 最初の登録（AC-15-6）。トークンはアドレスの # より後ろで渡す
         (hooks.progress)(Stage::Register);

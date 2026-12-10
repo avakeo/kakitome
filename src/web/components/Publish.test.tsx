@@ -116,6 +116,20 @@ describe("公開の画面（T-105）", () => {
     expect(fake.bridge.publish).toHaveBeenCalledTimes(2);
   });
 
+  it("T-108 更新では、更新の言葉を出し、最初の登録の案内は出さない", async () => {
+    const fake = fakeBridge();
+    const onDone = vi.fn();
+    render(<Publish mode="update" bridge={fake.bridge} onDone={onDone} onCancel={() => {}} />);
+    expect(screen.getByRole("heading", { name: "サーバーを更新する" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cloudflare にログインして更新する" }));
+    await fake.resolve("https://kakitome.me.workers.dev");
+    expect(await screen.findByRole("heading", { name: "更新しました" })).toBeTruthy();
+    expect(screen.queryByText(/最初の登録/)).toBeNull();
+    expect(screen.queryByText("最初の登録を開く")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "メモに戻る" }));
+    expect(onDone).toHaveBeenCalledWith("https://kakitome.me.workers.dev");
+  });
+
   it("始める前と止まったあとは、戻れる", async () => {
     const fake = show();
     fireEvent.click(screen.getByRole("button", { name: "戻る" }));

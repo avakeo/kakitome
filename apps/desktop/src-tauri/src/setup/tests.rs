@@ -94,8 +94,11 @@ impl Wrangler for FakeWrangler {
             .unwrap()
             .push((args.to_vec(), account.map(str::to_string)));
         let key = key_of(args);
-        if key == "deploy" {
-            let i = args.iter().position(|a| a == "--secrets-file").unwrap();
+        // 更新（T-108）では秘密の値のファイルを渡さない
+        if let (true, Some(i)) = (
+            key == "deploy",
+            args.iter().position(|a| a == "--secrets-file"),
+        ) {
             let path = PathBuf::from(&args[i + 1]);
             let text = fs::read_to_string(&path).unwrap();
             #[cfg(unix)]
@@ -484,4 +487,110 @@ fn 公開したサーバーが応答しなければ最初の登録を開かず�
     assert_eq!(result, Err(SetupError::NotReady));
     assert!(seen.opened.is_empty());
     fs::remove_dir_all(&run.dir).unwrap();
+}
+
+fn update(run: &Run) -> (Result<String, SetupError>, Seen) {
+    let stages = Mutex::new(Vec::new());
+    let opened = Mutex::new(Vec::new());
+    let result = run.setup.update(&Hooks {
+        progress: &|stage| stages.lock().unwrap().push(stage),
+        choose_account: &|_| None,
+        open_browser: &|url| {
+            opened.lock().unwrap().push(url.to_string());
+            Ok(())
+        },
+    });
+    (
+        result,
+        Seen {
+            stages: stages.into_inner().unwrap(),
+            opened: opened.into_inner().unwrap(),
+            asked: Vec::new(),
+        },
+    )
+}
+
+#[test]
+fn t_108_更新では設定トークンを入れ直さず_最初の登録も開かない() {
+    let mut cloudflare = FakeCloudflare::new();
+    cloudflare.exists = true;
+    let run = prepare("update", FakeWrangler::new(), cloudflare, true);
+    fs::create_dir_all(run.setup.marker.parent().unwrap()).unwrap();
+    fs::write(
+        &run.setup.marker,
+        r#"{"account_id":"acc1","address":"https://kakitome.me.workers.dev"}"#,
+    )
+    .unwrap();
+    let (result, seen) = update(&run);
+    assert_eq!(result.unwrap(), "https://kakitome.me.workers.dev");
+    let (deploy, _) = run.wrangler.call("deploy").unwrap();
+    // 新しい設定トークンを入れると、登録し直しでパスキーが消せてしまう（AC-8-7）
+    assert!(!deploy.iter().any(|a| a == "--secrets-file"));
+    assert!(seen.opened.is_empty());
+    assert!(!seen.stages.contains(&Stage::Register));
+    assert_eq!(seen.stages.last(), Some(&Stage::Cleanup));
+    assert_eq!(
+        run.wrangler.names().last().map(String::as_str),
+        Some("logout")
+    );
+    fs::remove_dir_all(&run.dir).unwrap();
+}
+
+#[test]
+fn t_108_手で公開した_worker_は更新しない() {
+    let mut cloudflare = FakeCloudflare::new();
+    cloudflare.exists = true;
+    let run = prepare("update-manual", FakeWrangler::new(), cloudflare, true);
+    let (result, _) = update(&run);
+    assert_eq!(result, Err(SetupError::WorkerExists));
+    assert!(run.wrangler.call("deploy").is_none());
+    fs::remove_dir_all(&run.dir).unwrap();
+}
+
+#[test]
+fn t_108_版が同じなら更新は要らない() {
+    let dir = std::env::temp_dir().join(format!("kakitome-need-same-{}", std::process::id()));
+    assert_eq!(
+        update_need(
+            API_VERSION,
+            &dir.join("setup.json"),
+            "https://a.b.workers.dev"
+        ),
+        UpdateNeed::None
+    );
+}
+
+#[test]
+fn t_108_サーバーが古く_アプリが公開したなら_アプリから更新する() {
+    let dir = std::env::temp_dir().join(format!("kakitome-need-app-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let marker = dir.join("setup.json");
+    fs::write(
+        &marker,
+        r#"{"account_id":"acc1","address":"https://kakitome.me.workers.dev"}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        update_need(API_VERSION - 1, &marker, "https://kakitome.me.workers.dev"),
+        UpdateNeed::Update
+    );
+    // 別のアドレスなら、手で公開したもの
+    assert_eq!(
+        update_need(API_VERSION - 1, &marker, "https://other.me.workers.dev"),
+        UpdateNeed::Manual
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn t_108_印がなければ手で更新し_サーバーが新しければアプリを更新する() {
+    let missing = std::env::temp_dir().join("kakitome-need-none/setup.json");
+    assert_eq!(
+        update_need(API_VERSION - 1, &missing, "https://a.b.workers.dev"),
+        UpdateNeed::Manual
+    );
+    assert_eq!(
+        update_need(API_VERSION + 1, &missing, "https://a.b.workers.dev"),
+        UpdateNeed::App
+    );
 }

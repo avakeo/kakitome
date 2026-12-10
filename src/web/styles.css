@@ -329,6 +329,19 @@ button.link {
   font-weight: bold;
 }
 
+.update-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  padding: 0.5rem 1rem;
+  background: #fff4d6;
+}
+
+.update-notice p {
+  margin: 0;
+}
+
 .qr {
   margin: 0;
 }

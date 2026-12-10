@@ -77,6 +77,7 @@ export function renderDesktop(root: HTMLElement): void {
   const bridge = tauriBridge();
   const server = tauriServer();
   const publish = tauriPublish();
+  const update = tauriPublish("update");
   render(
     <DesktopRoot
       server={server}
@@ -87,6 +88,9 @@ export function renderDesktop(root: HTMLElement): void {
           onCancel={cancel}
           doneExtra={(address) => <QrCode url={`${address}/`} />}
         />
+      )}
+      update={(done, cancel) => (
+        <Publish mode="update" bridge={update} onDone={done} onCancel={cancel} />
       )}
       board={(address, changeServer) => (
         <Board key={address} address={address} bridge={bridge} changeServer={changeServer} />

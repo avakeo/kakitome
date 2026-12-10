@@ -243,12 +243,19 @@ fn build_setup(app: &AppHandle) -> Result<setup::Setup, String> {
     })
 }
 
-/// Cloudflare に公開する（AC-15-2〜AC-15-9）。終わったら、そのサーバーにつなぐ。
-#[tauri::command]
-async fn publish_server(
+/// 公開か更新か。
+#[derive(Clone, Copy)]
+enum SetupMode {
+    Publish,
+    Update,
+}
+
+/// 公開の手順を動かし、終わったら、そのサーバーにつなぐ。
+async fn run_setup(
     app: AppHandle,
     connection: tauri::State<'_, Connection>,
     publishing: tauri::State<'_, Publishing>,
+    mode: SetupMode,
 ) -> Result<String, String> {
     use std::sync::atomic::Ordering;
 
@@ -270,13 +277,16 @@ async fn publish_server(
             receiver.recv_timeout(ACCOUNT_CHOICE_TIMEOUT).ok().flatten()
         };
         let open = |url: &str| open_in_browser(&handle, url);
-        setup
-            .publish(&setup::Hooks {
-                progress: &progress,
-                choose_account: &choose,
-                open_browser: &open,
-            })
-            .map_err(|error| error.to_string())
+        let hooks = setup::Hooks {
+            progress: &progress,
+            choose_account: &choose,
+            open_browser: &open,
+        };
+        match mode {
+            SetupMode::Publish => setup.publish(&hooks),
+            SetupMode::Update => setup.update(&hooks),
+        }
+        .map_err(|error| error.to_string())
     })
     .await
     .map_err(|error| error.to_string())
@@ -289,6 +299,58 @@ async fn publish_server(
         .map_err(|error| error.to_string())?;
     connection.set(Some(address.clone()))?;
     Ok(address)
+}
+
+/// Cloudflare に公開する（AC-15-2〜AC-15-9）。終わったら、そのサーバーにつなぐ。
+#[tauri::command]
+async fn publish_server(
+    app: AppHandle,
+    connection: tauri::State<'_, Connection>,
+    publishing: tauri::State<'_, Publishing>,
+) -> Result<String, String> {
+    run_setup(app, connection, publishing, SetupMode::Publish).await
+}
+
+/// 前にこのアプリが公開した Worker を、アプリと同じ版にする（T-108）。
+#[tauri::command]
+async fn update_server(
+    app: AppHandle,
+    connection: tauri::State<'_, Connection>,
+    publishing: tauri::State<'_, Publishing>,
+) -> Result<String, String> {
+    run_setup(app, connection, publishing, SetupMode::Update).await
+}
+
+/// つないでいるサーバーの版がアプリと合うか（T-108）。つながらなければ None にする。
+#[tauri::command]
+async fn server_update_need(
+    app: AppHandle,
+    connection: tauri::State<'_, Connection>,
+) -> Result<setup::UpdateNeed, String> {
+    let Some(address) = connection
+        .current
+        .lock()
+        .map_err(|error| error.to_string())?
+        .as_ref()
+        .map(|(address, _)| address.clone())
+    else {
+        return Ok(setup::UpdateNeed::None);
+    };
+    let marker = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?
+        .join("setup.json");
+    tauri::async_runtime::spawn_blocking(move || {
+        use server::HealthCheck;
+        match server::HttpHealthCheck::new().health(&address) {
+            Ok(health) => setup::update_need(health.api, &marker, &address),
+            // つながらないときは、ふだんの画面がオフラインを出す
+            Err(_) => setup::UpdateNeed::None,
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())
 }
 
 /// 画面で選んだアカウント。やめたら None（AC-15-3）。
@@ -481,6 +543,8 @@ pub fn run() {
             connect_server,
             forget_server,
             publish_server,
+            update_server,
+            server_update_need,
             choose_account,
             autostart_enabled,
             set_autostart
