@@ -108,33 +108,24 @@ export function DesktopRoot({ server, publish, board, update }: Props) {
 }
 
 /** サーバーとアプリの版が合わないときの知らせ（T-108、design.md 15 章「Worker の更新」）。 */
+const NOTICE_TEXT: Record<Exclude<UpdateNeed, "none">, string> = {
+  update: "サーバーの版がアプリと合いません",
+  manual:
+    "サーバーの版がアプリと合いません。サーバーを公開したリポジトリで `pnpm run deploy` を動かして更新してください",
+  app: "サーバーのほうが新しい版です。アプリを新しい版にしてください",
+};
+
 function UpdateNotice({ need, onUpdate }: { need: UpdateNeed; onUpdate: () => void }) {
-  switch (need) {
-    case "none":
-      return null;
-    case "update":
-      return (
-        <div class="update-notice" role="status">
-          <p>サーバーの版がアプリと合いません</p>
-          <button type="button" onClick={onUpdate}>
-            サーバーを更新する
-          </button>
-        </div>
-      );
-    case "manual":
-      return (
-        <div class="update-notice" role="status">
-          <p>
-            サーバーの版がアプリと合いません。サーバーを公開したリポジトリで `pnpm run deploy`
-            を動かして更新してください
-          </p>
-        </div>
-      );
-    case "app":
-      return (
-        <div class="update-notice" role="status">
-          <p>サーバーのほうが新しい版です。アプリを新しい版にしてください</p>
-        </div>
-      );
-  }
+  if (need === "none") return null;
+  return (
+    <div class="update-notice" role="status">
+      <p>{NOTICE_TEXT[need]}</p>
+      {/* アプリから更新できるのは、アプリが公開したサーバーだけ */}
+      {need === "update" ? (
+        <button type="button" onClick={onUpdate}>
+          サーバーを更新する
+        </button>
+      ) : null}
+    </div>
+  );
 }

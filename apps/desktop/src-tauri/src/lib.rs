@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -10,12 +9,14 @@ use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_positioner::{Position, WindowExt as PositionerWindowExt};
 
 pub mod auth;
+mod selfhost;
 pub mod server;
 pub mod setup;
+mod updates;
 
 /// アプリがつなぐサーバーと、そのログイン。サーバーは server.json から読む（design.md 15 章）。
-struct Connection {
-    file: server::ServerFile,
+pub(crate) struct Connection {
+    pub(crate) file: server::ServerFile,
     current: Mutex<Option<(String, Arc<auth::AppAuth>)>>,
 }
 
@@ -29,7 +30,17 @@ impl Connection {
             .ok_or_else(|| "つなぐサーバーが決まっていません".to_string())
     }
 
-    fn set(&self, address: Option<String>) -> Result<(), String> {
+    /// つないでいるサーバーのアドレス。
+    pub(crate) fn address(&self) -> Result<Option<String>, String> {
+        Ok(self
+            .current
+            .lock()
+            .map_err(|error| error.to_string())?
+            .as_ref()
+            .map(|(address, _)| address.clone()))
+    }
+
+    pub(crate) fn set(&self, address: Option<String>) -> Result<(), String> {
         let next = match address {
             Some(address) => {
                 let auth = auth::AppAuth::new(&address).map_err(|error| error.to_string())?;
@@ -97,7 +108,7 @@ where
 }
 
 /// ログインの URL を、システムのブラウザで開く（AC-14-7）。
-fn open_in_browser(app: &AppHandle, url: &str) -> Result<(), String> {
+pub(crate) fn open_in_browser(app: &AppHandle, url: &str) -> Result<(), String> {
     app.opener()
         .open_url(url, None::<&str>)
         .map_err(|error| error.to_string())
@@ -140,12 +151,7 @@ async fn app_reauth(
 /// 保存したサーバーのアドレス。決まっていなければ None（AC-15-1）。
 #[tauri::command]
 fn server_address(connection: tauri::State<'_, Connection>) -> Result<Option<String>, String> {
-    Ok(connection
-        .current
-        .lock()
-        .map_err(|error| error.to_string())?
-        .as_ref()
-        .map(|(address, _)| address.clone()))
+    connection.address()
 }
 
 /// 公開済みのサーバーにつなぐ。形と /api/health を確かめてから保存する（AC-15-10）。
@@ -176,249 +182,6 @@ fn forget_server(connection: tauri::State<'_, Connection>) -> Result<(), String>
         .delete()
         .map_err(|error| error.to_string())?;
     connection.set(None)
-}
-
-/// 更新の署名の公開鍵が設定にあるか（AC-14-14）。ないとき（開発のビルド）は、更新を確かめない。
-fn updater_configured(plugins: &tauri::utils::config::PluginConfig) -> bool {
-    plugins
-        .0
-        .get("updater")
-        .and_then(|updater| updater.get("pubkey"))
-        .and_then(|pubkey| pubkey.as_str())
-        .is_some_and(|pubkey| !pubkey.is_empty())
-}
-
-/// 見つけた新しい版。押されたら、これを入れる。
-#[derive(Default)]
-struct PendingUpdate(Mutex<Option<tauri_plugin_updater::Update>>);
-
-/// 新しい版があれば、その版を返す（AC-14-14）。
-#[tauri::command]
-async fn check_app_update(
-    app: AppHandle,
-    pending: tauri::State<'_, PendingUpdate>,
-) -> Result<Option<String>, String> {
-    use tauri_plugin_updater::UpdaterExt;
-
-    if !updater_configured(&app.config().plugins) {
-        return Ok(None);
-    }
-    let update = app
-        .updater()
-        .map_err(|error| error.to_string())?
-        .check()
-        .await
-        .map_err(|error| error.to_string())?;
-    let version = update.as_ref().map(|update| update.version.clone());
-    *pending.0.lock().map_err(|error| error.to_string())? = update;
-    Ok(version)
-}
-
-/// 見つけた新しい版を、署名を確かめてから入れ、開き直す（AC-14-14）。
-#[tauri::command]
-async fn install_app_update(
-    app: AppHandle,
-    pending: tauri::State<'_, PendingUpdate>,
-) -> Result<(), String> {
-    let update = pending
-        .0
-        .lock()
-        .map_err(|error| error.to_string())?
-        .take()
-        .ok_or_else(|| "新しい版が見つかっていません".to_string())?;
-    // 署名が公開鍵と合わなければ、ここで失敗して何も入れない
-    update
-        .download_and_install(|_, _| {}, || {})
-        .await
-        .map_err(|error| error.to_string())?;
-    app.restart()
-}
-
-/// 公開の段階を画面に知らせるイベント（Publish.tsx と合わせる）。
-const SETUP_STAGE_EVENT: &str = "kakitome://setup-stage";
-/// アカウントを選ばせるイベント（AC-15-3）。
-const SETUP_ACCOUNTS_EVENT: &str = "kakitome://setup-accounts";
-/// アカウントを選ぶのを待つ上限。
-const ACCOUNT_CHOICE_TIMEOUT: Duration = Duration::from_secs(600);
-
-/// 画面が選んだアカウントを、公開の手順に渡す。
-#[derive(Default)]
-struct AccountChoice(Mutex<Option<std::sync::mpsc::Sender<Option<String>>>>);
-
-/// 公開は 1 つずつ。
-#[derive(Default)]
-struct Publishing(std::sync::atomic::AtomicBool);
-
-/// アプリに入れた公開の道具の置き場所（T-107 で入れる。design.md 15 章）。
-pub fn selfhost_paths(resource_dir: &std::path::Path) -> (PathBuf, PathBuf, PathBuf) {
-    let base = resource_dir.join("selfhost");
-    let node = if cfg!(windows) {
-        base.join("node").join("node.exe")
-    } else {
-        base.join("node").join("bin").join("node")
-    };
-    let wrangler_js = base
-        .join("wrangler")
-        .join("node_modules")
-        .join("wrangler")
-        .join("bin")
-        .join("wrangler.js");
-    let worker_config = base.join("worker").join("kakitome").join("wrangler.json");
-    (node, wrangler_js, worker_config)
-}
-
-fn build_setup(app: &AppHandle) -> Result<setup::Setup, String> {
-    let paths = app.path();
-    let resource_dir = paths.resource_dir().map_err(|error| error.to_string())?;
-    let (node, wrangler_js, worker_config) = selfhost_paths(&resource_dir);
-    if !node.exists() || !wrangler_js.exists() || !worker_config.exists() {
-        return Err("このアプリには、公開に使う道具が入っていません".to_string());
-    }
-    let work_dir = paths
-        .app_local_data_dir()
-        .map_err(|error| error.to_string())?
-        .join("setup-work");
-    let marker = paths
-        .app_data_dir()
-        .map_err(|error| error.to_string())?
-        .join("setup.json");
-    Ok(setup::Setup {
-        wrangler: Box::new(setup::real::NodeWrangler {
-            node,
-            wrangler_js,
-            config_home: work_dir.clone(),
-        }),
-        cloudflare: Box::new(setup::real::HttpCloudflare::new()),
-        health: Box::new(server::HttpHealthCheck::new()),
-        worker_config,
-        work_dir,
-        marker,
-        // 新しいサブドメインは、つながるまで少しかかることがある
-        health_attempts: 20,
-        health_wait: Duration::from_secs(3),
-    })
-}
-
-/// 公開か更新か。
-#[derive(Clone, Copy)]
-enum SetupMode {
-    Publish,
-    Update,
-}
-
-/// 公開の手順を動かし、終わったら、そのサーバーにつなぐ。
-async fn run_setup(
-    app: AppHandle,
-    connection: tauri::State<'_, Connection>,
-    publishing: tauri::State<'_, Publishing>,
-    mode: SetupMode,
-) -> Result<String, String> {
-    use std::sync::atomic::Ordering;
-
-    if publishing.0.swap(true, Ordering::SeqCst) {
-        return Err("公開はすでに進んでいます".to_string());
-    }
-    let handle = app.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        let setup = build_setup(&handle)?;
-        let progress = |stage: setup::Stage| {
-            let _ = handle.emit(SETUP_STAGE_EVENT, stage);
-        };
-        let choose = |accounts: &[setup::Account]| {
-            let (sender, receiver) = std::sync::mpsc::channel();
-            if let Ok(mut slot) = handle.state::<AccountChoice>().0.lock() {
-                *slot = Some(sender);
-            }
-            let _ = handle.emit(SETUP_ACCOUNTS_EVENT, accounts);
-            receiver.recv_timeout(ACCOUNT_CHOICE_TIMEOUT).ok().flatten()
-        };
-        let open = |url: &str| open_in_browser(&handle, url);
-        let hooks = setup::Hooks {
-            progress: &progress,
-            choose_account: &choose,
-            open_browser: &open,
-        };
-        match mode {
-            SetupMode::Publish => setup.publish(&hooks),
-            SetupMode::Update => setup.update(&hooks),
-        }
-        .map_err(|error| error.to_string())
-    })
-    .await
-    .map_err(|error| error.to_string())
-    .and_then(|result| result);
-    publishing.0.store(false, Ordering::SeqCst);
-    let address = result?;
-    connection
-        .file
-        .save(&address)
-        .map_err(|error| error.to_string())?;
-    connection.set(Some(address.clone()))?;
-    Ok(address)
-}
-
-/// Cloudflare に公開する（AC-15-2〜AC-15-9）。終わったら、そのサーバーにつなぐ。
-#[tauri::command]
-async fn publish_server(
-    app: AppHandle,
-    connection: tauri::State<'_, Connection>,
-    publishing: tauri::State<'_, Publishing>,
-) -> Result<String, String> {
-    run_setup(app, connection, publishing, SetupMode::Publish).await
-}
-
-/// 前にこのアプリが公開した Worker を、アプリと同じ版にする（T-108）。
-#[tauri::command]
-async fn update_server(
-    app: AppHandle,
-    connection: tauri::State<'_, Connection>,
-    publishing: tauri::State<'_, Publishing>,
-) -> Result<String, String> {
-    run_setup(app, connection, publishing, SetupMode::Update).await
-}
-
-/// つないでいるサーバーの版がアプリと合うか（T-108）。つながらなければ None にする。
-#[tauri::command]
-async fn server_update_need(
-    app: AppHandle,
-    connection: tauri::State<'_, Connection>,
-) -> Result<setup::UpdateNeed, String> {
-    let Some(address) = connection
-        .current
-        .lock()
-        .map_err(|error| error.to_string())?
-        .as_ref()
-        .map(|(address, _)| address.clone())
-    else {
-        return Ok(setup::UpdateNeed::None);
-    };
-    let marker = app
-        .path()
-        .app_data_dir()
-        .map_err(|error| error.to_string())?
-        .join("setup.json");
-    tauri::async_runtime::spawn_blocking(move || {
-        use server::HealthCheck;
-        match server::HttpHealthCheck::new().health(&address) {
-            Ok(health) => setup::update_need(health.api, &marker, &address),
-            // つながらないときは、ふだんの画面がオフラインを出す
-            Err(_) => setup::UpdateNeed::None,
-        }
-    })
-    .await
-    .map_err(|error| error.to_string())
-}
-
-/// 画面で選んだアカウント。やめたら None（AC-15-3）。
-#[tauri::command]
-fn choose_account(
-    choice: tauri::State<'_, AccountChoice>,
-    id: Option<String>,
-) -> Result<(), String> {
-    if let Some(sender) = choice.0.lock().map_err(|error| error.to_string())?.take() {
-        let _ = sender.send(id);
-    }
-    Ok(())
 }
 
 /// 自動起動が入っているか（AC-14-12）。
@@ -598,12 +361,12 @@ pub fn run() {
             server_address,
             connect_server,
             forget_server,
-            publish_server,
-            check_app_update,
-            install_app_update,
-            update_server,
-            server_update_need,
-            choose_account,
+            selfhost::publish_server,
+            updates::check_app_update,
+            updates::install_app_update,
+            selfhost::update_server,
+            selfhost::server_update_need,
+            selfhost::choose_account,
             autostart_enabled,
             set_autostart
         ])
@@ -633,10 +396,10 @@ pub fn run() {
             };
             connection.set(saved)?;
             app.manage(connection);
-            app.manage(AccountChoice::default());
-            app.manage(Publishing::default());
-            app.manage(PendingUpdate::default());
-            if updater_configured(&app.config().plugins) {
+            app.manage(selfhost::AccountChoice::default());
+            app.manage(selfhost::Publishing::default());
+            app.manage(updates::PendingUpdate::default());
+            if updates::updater_configured(&app.config().plugins) {
                 app.handle()
                     .plugin(tauri_plugin_updater::Builder::new().build())?;
             }
@@ -730,36 +493,6 @@ mod tests {
         .unwrap();
 
         assert_eq!(store.load_refresh_token().unwrap().as_deref(), Some("R1"));
-    }
-
-    #[test]
-    fn t_107_公開の道具はアプリの_resources_の_selfhost_に置く() {
-        let (node, wrangler, worker) = super::selfhost_paths(std::path::Path::new("/r"));
-        assert!(node.starts_with("/r/selfhost/node"));
-        assert!(wrangler.ends_with("node_modules/wrangler/bin/wrangler.js"));
-        assert_eq!(
-            worker,
-            std::path::Path::new("/r/selfhost/worker/kakitome/wrangler.json")
-        );
-    }
-
-    #[test]
-    fn ac_14_14_更新の公開鍵があるときだけ_更新を確かめる() {
-        use std::collections::HashMap;
-        use tauri::utils::config::PluginConfig;
-        let config = |updater: serde_json::Value| {
-            PluginConfig(HashMap::from([("updater".to_string(), updater)]))
-        };
-        assert!(super::updater_configured(&config(
-            serde_json::json!({ "pubkey": "KEY", "endpoints": ["https://e"] })
-        )));
-        assert!(!super::updater_configured(&config(
-            serde_json::json!({ "endpoints": ["https://e"] })
-        )));
-        assert!(!super::updater_configured(&config(
-            serde_json::json!({ "pubkey": "" })
-        )));
-        assert!(!super::updater_configured(&PluginConfig(HashMap::new())));
     }
 
     #[test]

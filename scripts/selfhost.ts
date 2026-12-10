@@ -1,5 +1,5 @@
 // デスクトップアプリに入れる公開の道具（Node、wrangler、Worker のビルド）の置き場所（design.md 15 章）。
-// Rust の selfhost_paths（apps/desktop/src-tauri/src/lib.rs）と合わせる。
+// Rust の selfhost_paths（apps/desktop/src-tauri/src/selfhost.rs）と合わせる。
 import { posix, win32 } from "node:path";
 
 export type SelfhostLayout = { node: string; wranglerJs: string; workerConfig: string };

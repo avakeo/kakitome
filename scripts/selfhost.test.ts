@@ -13,8 +13,8 @@ describe("アプリに入れる公開の道具（T-107）", () => {
       workerConfig: "/r/selfhost/worker/kakitome/wrangler.json",
     });
     expect(selfhostLayout("C:\\r\\selfhost", "win32").node).toBe("C:\\r\\selfhost\\node\\node.exe");
-    // Rust の側も同じ並びで組み立てている
-    const lib = readFileSync(join(root, "apps/desktop/src-tauri/src/lib.rs"), "utf8");
+    // Rust の側（selfhost.rs）も同じ並びで組み立てている
+    const lib = readFileSync(join(root, "apps/desktop/src-tauri/src/selfhost.rs"), "utf8");
     for (const part of ['"selfhost"', '"node.exe"', '"bin"', '"wrangler.js"', '"wrangler.json"']) {
       expect(lib).toContain(part);
     }

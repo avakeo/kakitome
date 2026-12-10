@@ -124,6 +124,14 @@ struct Marker {
     address: String,
 }
 
+impl Marker {
+    /// 読めないとき（ない、形が違う）は、印がないものとして扱う。
+    fn read(path: &Path) -> Option<Self> {
+        let text = fs::read_to_string(path).ok()?;
+        serde_json::from_str(&text).ok()
+    }
+}
+
 /// サーバーとアプリの API の版を比べた結果（T-108、design.md 15 章「Worker の更新」）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -145,11 +153,7 @@ pub fn update_need(server_api: u32, marker: &Path, address: &str) -> UpdateNeed 
         Ordering::Equal => UpdateNeed::None,
         Ordering::Greater => UpdateNeed::App,
         Ordering::Less => {
-            let ours = fs::read_to_string(marker)
-                .ok()
-                .and_then(|text| serde_json::from_str::<Marker>(&text).ok())
-                .is_some_and(|marker| marker.address == address);
-            if ours {
+            if Marker::read(marker).is_some_and(|marker| marker.address == address) {
                 UpdateNeed::Update
             } else {
                 UpdateNeed::Manual
@@ -398,9 +402,7 @@ impl Setup {
     }
 
     fn published_before(&self, account: &str, address: &str) -> bool {
-        fs::read_to_string(&self.marker)
-            .ok()
-            .and_then(|text| serde_json::from_str::<Marker>(&text).ok())
+        Marker::read(&self.marker)
             .is_some_and(|marker| marker.account_id == account && marker.address == address)
     }
 
