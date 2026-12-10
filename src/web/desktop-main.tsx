@@ -1,4 +1,5 @@
 import { render } from "preact";
+import { useMemo } from "preact/hooks";
 import { App } from "./App";
 import { tauriAutostart } from "./autostart";
 import {
@@ -6,24 +7,44 @@ import {
   createDesktopApi,
   createDesktopImageSrc,
   createDesktopSyncDeps,
-  DESKTOP_API_BASE,
+  type DesktopBridge,
   desktopVisibility,
 } from "./desktop";
 import { DesktopGate } from "./desktop-gate";
-import { tauriBridge, tauriClipboard, tauriOpenExternal } from "./desktop-tauri";
+import { DesktopRoot } from "./desktop-root";
+import { tauriBridge, tauriClipboard, tauriOpenExternal, tauriServer } from "./desktop-tauri";
 import { Sync } from "./sync";
 
-/**
- * デスクトップ用の画面。API の宛先と Bearer、blob: の画像、チケットの WebSocket を使う（T-95）。
- * 窓の表示と非表示は Rust から知らせてもらい、そのあいだだけ通信する（AC-14-6、AC-14-13）。
- * ログインはシステムのブラウザで行う（AC-14-7）。
- */
-export function renderDesktop(root: HTMLElement): void {
-  const bridge = tauriBridge();
-  const config = { base: DESKTOP_API_BASE, bridge };
-  // コピーは OS のクリップボードへ。リンクはシステムのブラウザで開く（AC-14-5、AC-14-11）
-  const clipboard = tauriClipboard();
-  render(
+/** つないだサーバーのメモの画面。サーバーを変えたら作り直す（AC-15-12）。 */
+function Board({
+  address,
+  bridge,
+  changeServer,
+}: {
+  address: string;
+  bridge: DesktopBridge;
+  changeServer: () => void;
+}) {
+  // 同期や API は、つなぐサーバーごとに 1 回だけ作る
+  const app = useMemo(() => {
+    const config = { base: address, bridge };
+    // コピーは OS のクリップボードへ。リンクはシステムのブラウザで開く（AC-14-5、AC-14-11）
+    const clipboard = tauriClipboard();
+    return {
+      sync: new Sync(createDesktopSyncDeps(config)),
+      api: createDesktopApi(config),
+      account: createDesktopAccount(config),
+      imageSrc: createDesktopImageSrc(config),
+      visibility: desktopVisibility(bridge),
+      autostart: tauriAutostart,
+      clipboard,
+      imageClipboard: clipboard,
+      onOpenExternal: (url: string) => void tauriOpenExternal(url),
+      settingsUrl: address,
+      server: { address, onChange: changeServer },
+    };
+  }, [address, bridge, changeServer]);
+  return (
     <DesktopGate
       checkLogin={async () => {
         try {
@@ -34,18 +55,34 @@ export function renderDesktop(root: HTMLElement): void {
         }
       }}
       login={() => bridge.login()}
-      app={{
-        sync: new Sync(createDesktopSyncDeps(config)),
-        api: createDesktopApi(config),
-        account: createDesktopAccount(config),
-        imageSrc: createDesktopImageSrc(config),
-        visibility: desktopVisibility(bridge),
-        autostart: tauriAutostart,
-        clipboard,
-        imageClipboard: clipboard,
-        onOpenExternal: (url) => void tauriOpenExternal(url),
-        settingsUrl: DESKTOP_API_BASE,
-      }}
+      app={app}
+    />
+  );
+}
+
+/**
+ * デスクトップ用の画面。API の宛先と Bearer、blob: の画像、チケットの WebSocket を使う（T-95）。
+ * 窓の表示と非表示は Rust から知らせてもらい、そのあいだだけ通信する（AC-14-6、AC-14-13）。
+ * ログインはシステムのブラウザで行う（AC-14-7）。つなぐサーバーは Rust の部分に置く（T-103）。
+ */
+export function renderDesktop(root: HTMLElement): void {
+  const bridge = tauriBridge();
+  const server = tauriServer();
+  render(
+    <DesktopRoot
+      server={server}
+      publish={(_done, cancel) => (
+        // 公開の画面は T-105 で作る
+        <main class="login">
+          <p>まだ公開はできません</p>
+          <button type="button" onClick={cancel}>
+            戻る
+          </button>
+        </main>
+      )}
+      board={(address, changeServer) => (
+        <Board key={address} address={address} bridge={bridge} changeServer={changeServer} />
+      )}
     />,
     root,
   );

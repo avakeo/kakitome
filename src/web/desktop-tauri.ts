@@ -7,6 +7,7 @@ import {
 } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { DesktopBridge } from "./desktop";
+import type { ServerBridge } from "./desktop-root";
 
 /** Rust が窓の表示と非表示を知らせるイベント（T-96 で送る）。 */
 export const VISIBILITY_EVENT = "kakitome://visibility";
@@ -72,4 +73,13 @@ export function isOpenableUrl(url: string): boolean {
 export async function tauriOpenExternal(url: string): Promise<void> {
   if (!isOpenableUrl(url)) throw new Error("このリンクは開けません");
   await openUrl(url.trim());
+}
+
+/** つなぐサーバーのアドレスを、Rust の部分に置く（design.md 15 章）。 */
+export function tauriServer(): ServerBridge {
+  return {
+    address: () => invoke<string | null>("server_address"),
+    connect: (address) => invoke<string>("connect_server", { address }),
+    forget: () => invoke<void>("forget_server"),
+  };
 }

@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tauri::menu::{Menu, MenuItem};
@@ -9,9 +9,36 @@ use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_positioner::{Position, WindowExt as PositionerWindowExt};
 
 pub mod auth;
+pub mod server;
 
-/// アプリがつなぐサーバー（design.md 14 章）。
-pub const API_BASE: &str = "https://kakitome.avakeo.workers.dev";
+/// アプリがつなぐサーバーと、そのログイン。サーバーは server.json から読む（design.md 15 章）。
+struct Connection {
+    file: server::ServerFile,
+    current: Mutex<Option<(String, Arc<auth::AppAuth>)>>,
+}
+
+impl Connection {
+    fn auth(&self) -> Result<Arc<auth::AppAuth>, String> {
+        self.current
+            .lock()
+            .map_err(|error| error.to_string())?
+            .as_ref()
+            .map(|(_, auth)| Arc::clone(auth))
+            .ok_or_else(|| "つなぐサーバーが決まっていません".to_string())
+    }
+
+    fn set(&self, address: Option<String>) -> Result<(), String> {
+        let next = match address {
+            Some(address) => {
+                let auth = auth::AppAuth::new(&address).map_err(|error| error.to_string())?;
+                Some((address, Arc::new(auth)))
+            }
+            None => None,
+        };
+        *self.current.lock().map_err(|error| error.to_string())? = next;
+        Ok(())
+    }
+}
 
 /// 窓のラベル（tauri.conf.json と合わせる）。
 const MAIN_WINDOW: &str = "main";
@@ -32,9 +59,10 @@ const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 /// `refresh` が true なら、保存したリフレッシュトークンで作り直す。
 #[tauri::command]
 fn app_access_token(
-    auth: tauri::State<'_, Arc<auth::AppAuth>>,
+    connection: tauri::State<'_, Connection>,
     refresh: bool,
 ) -> Result<String, String> {
+    let auth = connection.auth()?;
     let result = if refresh {
         auth.refresh_now()
     } else {
@@ -88,26 +116,64 @@ async fn run_login_blocking(
 
 /// ブラウザでログインを始める（AC-14-7）。終わるまで待つ。
 #[tauri::command]
-async fn app_login(
-    auth: tauri::State<'_, Arc<auth::AppAuth>>,
-    app: AppHandle,
-) -> Result<(), String> {
-    run_login_blocking(Arc::clone(&auth), app, auth::LoginPurpose::Login).await
+async fn app_login(connection: tauri::State<'_, Connection>, app: AppHandle) -> Result<(), String> {
+    run_login_blocking(connection.auth()?, app, auth::LoginPurpose::Login).await
 }
 
 /// ブラウザで確かめ直す（AC-14-10）。終わるまで待つ。
 #[tauri::command]
 async fn app_reauth(
-    auth: tauri::State<'_, Arc<auth::AppAuth>>,
+    connection: tauri::State<'_, Connection>,
     app: AppHandle,
     session_id: String,
 ) -> Result<(), String> {
     run_login_blocking(
-        Arc::clone(&auth),
+        connection.auth()?,
         app,
         auth::LoginPurpose::Reauth { session_id },
     )
     .await
+}
+
+/// 保存したサーバーのアドレス。決まっていなければ None（AC-15-1）。
+#[tauri::command]
+fn server_address(connection: tauri::State<'_, Connection>) -> Result<Option<String>, String> {
+    Ok(connection
+        .current
+        .lock()
+        .map_err(|error| error.to_string())?
+        .as_ref()
+        .map(|(address, _)| address.clone()))
+}
+
+/// 公開済みのサーバーにつなぐ。形と /api/health を確かめてから保存する（AC-15-10）。
+#[tauri::command]
+async fn connect_server(
+    connection: tauri::State<'_, Connection>,
+    address: String,
+) -> Result<String, String> {
+    let file = server::ServerFile::new(connection.file.path().to_path_buf());
+    let address = tauri::async_runtime::spawn_blocking(move || {
+        server::connect(&address, &server::HttpHealthCheck::new(), &file)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())?;
+    connection.set(Some(address.clone()))?;
+    Ok(address)
+}
+
+/// つなぐサーバーを忘れる。保存したログインの情報も消す（AC-15-12）。
+#[tauri::command]
+fn forget_server(connection: tauri::State<'_, Connection>) -> Result<(), String> {
+    if let Ok(auth) = connection.auth() {
+        auth.logout().map_err(|error| error.to_string())?;
+    }
+    connection
+        .file
+        .delete()
+        .map_err(|error| error.to_string())?;
+    connection.set(None)
 }
 
 /// 自動起動が入っているか（AC-14-12）。
@@ -284,6 +350,9 @@ pub fn run() {
             app_access_token,
             app_login,
             app_reauth,
+            server_address,
+            connect_server,
+            forget_server,
             autostart_enabled,
             set_autostart
         ])
@@ -305,7 +374,14 @@ pub fn run() {
             }
         })
         .setup(|app| {
-            app.manage(Arc::new(auth::AppAuth::new(API_BASE)?));
+            let file = server::ServerFile::new(app.path().app_data_dir()?.join("server.json"));
+            let saved = file.load();
+            let connection = Connection {
+                file,
+                current: Mutex::new(None),
+            };
+            connection.set(saved)?;
+            app.manage(connection);
             // mac では Dock に出さず、メニューバーだけで動かす（AC-14-1）
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
