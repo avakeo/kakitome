@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -177,6 +178,131 @@ fn forget_server(connection: tauri::State<'_, Connection>) -> Result<(), String>
     connection.set(None)
 }
 
+/// 公開の段階を画面に知らせるイベント（Publish.tsx と合わせる）。
+const SETUP_STAGE_EVENT: &str = "kakitome://setup-stage";
+/// アカウントを選ばせるイベント（AC-15-3）。
+const SETUP_ACCOUNTS_EVENT: &str = "kakitome://setup-accounts";
+/// アカウントを選ぶのを待つ上限。
+const ACCOUNT_CHOICE_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// 画面が選んだアカウントを、公開の手順に渡す。
+#[derive(Default)]
+struct AccountChoice(Mutex<Option<std::sync::mpsc::Sender<Option<String>>>>);
+
+/// 公開は 1 つずつ。
+#[derive(Default)]
+struct Publishing(std::sync::atomic::AtomicBool);
+
+/// アプリに入れた公開の道具の置き場所（T-107 で入れる。design.md 15 章）。
+pub fn selfhost_paths(resource_dir: &std::path::Path) -> (PathBuf, PathBuf, PathBuf) {
+    let base = resource_dir.join("selfhost");
+    let node = if cfg!(windows) {
+        base.join("node").join("node.exe")
+    } else {
+        base.join("node").join("bin").join("node")
+    };
+    let wrangler_js = base
+        .join("wrangler")
+        .join("node_modules")
+        .join("wrangler")
+        .join("bin")
+        .join("wrangler.js");
+    let worker_config = base.join("worker").join("kakitome").join("wrangler.json");
+    (node, wrangler_js, worker_config)
+}
+
+fn build_setup(app: &AppHandle) -> Result<setup::Setup, String> {
+    let paths = app.path();
+    let resource_dir = paths.resource_dir().map_err(|error| error.to_string())?;
+    let (node, wrangler_js, worker_config) = selfhost_paths(&resource_dir);
+    if !node.exists() || !wrangler_js.exists() || !worker_config.exists() {
+        return Err("このアプリには、公開に使う道具が入っていません".to_string());
+    }
+    let work_dir = paths
+        .app_local_data_dir()
+        .map_err(|error| error.to_string())?
+        .join("setup-work");
+    let marker = paths
+        .app_data_dir()
+        .map_err(|error| error.to_string())?
+        .join("setup.json");
+    Ok(setup::Setup {
+        wrangler: Box::new(setup::real::NodeWrangler {
+            node,
+            wrangler_js,
+            config_home: work_dir.clone(),
+        }),
+        cloudflare: Box::new(setup::real::HttpCloudflare::new()),
+        health: Box::new(server::HttpHealthCheck::new()),
+        worker_config,
+        work_dir,
+        marker,
+        // 新しいサブドメインは、つながるまで少しかかることがある
+        health_attempts: 20,
+        health_wait: Duration::from_secs(3),
+    })
+}
+
+/// Cloudflare に公開する（AC-15-2〜AC-15-9）。終わったら、そのサーバーにつなぐ。
+#[tauri::command]
+async fn publish_server(
+    app: AppHandle,
+    connection: tauri::State<'_, Connection>,
+    publishing: tauri::State<'_, Publishing>,
+) -> Result<String, String> {
+    use std::sync::atomic::Ordering;
+
+    if publishing.0.swap(true, Ordering::SeqCst) {
+        return Err("公開はすでに進んでいます".to_string());
+    }
+    let handle = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let setup = build_setup(&handle)?;
+        let progress = |stage: setup::Stage| {
+            let _ = handle.emit(SETUP_STAGE_EVENT, stage);
+        };
+        let choose = |accounts: &[setup::Account]| {
+            let (sender, receiver) = std::sync::mpsc::channel();
+            if let Ok(mut slot) = handle.state::<AccountChoice>().0.lock() {
+                *slot = Some(sender);
+            }
+            let _ = handle.emit(SETUP_ACCOUNTS_EVENT, accounts);
+            receiver.recv_timeout(ACCOUNT_CHOICE_TIMEOUT).ok().flatten()
+        };
+        let open = |url: &str| open_in_browser(&handle, url);
+        setup
+            .publish(&setup::Hooks {
+                progress: &progress,
+                choose_account: &choose,
+                open_browser: &open,
+            })
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())
+    .and_then(|result| result);
+    publishing.0.store(false, Ordering::SeqCst);
+    let address = result?;
+    connection
+        .file
+        .save(&address)
+        .map_err(|error| error.to_string())?;
+    connection.set(Some(address.clone()))?;
+    Ok(address)
+}
+
+/// 画面で選んだアカウント。やめたら None（AC-15-3）。
+#[tauri::command]
+fn choose_account(
+    choice: tauri::State<'_, AccountChoice>,
+    id: Option<String>,
+) -> Result<(), String> {
+    if let Some(sender) = choice.0.lock().map_err(|error| error.to_string())?.take() {
+        let _ = sender.send(id);
+    }
+    Ok(())
+}
+
 /// 自動起動が入っているか（AC-14-12）。
 #[tauri::command]
 fn autostart_enabled(app: AppHandle) -> Result<bool, String> {
@@ -354,6 +480,8 @@ pub fn run() {
             server_address,
             connect_server,
             forget_server,
+            publish_server,
+            choose_account,
             autostart_enabled,
             set_autostart
         ])
@@ -383,6 +511,8 @@ pub fn run() {
             };
             connection.set(saved)?;
             app.manage(connection);
+            app.manage(AccountChoice::default());
+            app.manage(Publishing::default());
             // mac では Dock に出さず、メニューバーだけで動かす（AC-14-1）
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -473,6 +603,17 @@ mod tests {
         .unwrap();
 
         assert_eq!(store.load_refresh_token().unwrap().as_deref(), Some("R1"));
+    }
+
+    #[test]
+    fn t_107_公開の道具はアプリの_resources_の_selfhost_に置く() {
+        let (node, wrangler, worker) = super::selfhost_paths(std::path::Path::new("/r"));
+        assert!(node.starts_with("/r/selfhost/node"));
+        assert!(wrangler.ends_with("node_modules/wrangler/bin/wrangler.js"));
+        assert_eq!(
+            worker,
+            std::path::Path::new("/r/selfhost/worker/kakitome/wrangler.json")
+        );
     }
 
     #[test]

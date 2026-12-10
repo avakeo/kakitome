@@ -316,6 +316,19 @@ button.link {
   gap: 0.5rem;
 }
 
+.stages {
+  margin: 0;
+  padding-left: 1.5rem;
+}
+
+.stages li.done {
+  opacity: 0.6;
+}
+
+.stages li[aria-current="step"] {
+  font-weight: bold;
+}
+
 .login-modes {
   display: flex;
   flex-wrap: wrap;

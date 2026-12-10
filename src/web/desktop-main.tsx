@@ -2,6 +2,7 @@ import { render } from "preact";
 import { useMemo } from "preact/hooks";
 import { App } from "./App";
 import { tauriAutostart } from "./autostart";
+import { Publish } from "./components/Publish";
 import {
   createDesktopAccount,
   createDesktopApi,
@@ -12,7 +13,13 @@ import {
 } from "./desktop";
 import { DesktopGate } from "./desktop-gate";
 import { DesktopRoot } from "./desktop-root";
-import { tauriBridge, tauriClipboard, tauriOpenExternal, tauriServer } from "./desktop-tauri";
+import {
+  tauriBridge,
+  tauriClipboard,
+  tauriOpenExternal,
+  tauriPublish,
+  tauriServer,
+} from "./desktop-tauri";
 import { Sync } from "./sync";
 
 /** つないだサーバーのメモの画面。サーバーを変えたら作り直す（AC-15-12）。 */
@@ -68,18 +75,11 @@ function Board({
 export function renderDesktop(root: HTMLElement): void {
   const bridge = tauriBridge();
   const server = tauriServer();
+  const publish = tauriPublish();
   render(
     <DesktopRoot
       server={server}
-      publish={(_done, cancel) => (
-        // 公開の画面は T-105 で作る
-        <main class="login">
-          <p>まだ公開はできません</p>
-          <button type="button" onClick={cancel}>
-            戻る
-          </button>
-        </main>
-      )}
+      publish={(done, cancel) => <Publish bridge={publish} onDone={done} onCancel={cancel} />}
       board={(address, changeServer) => (
         <Board key={address} address={address} bridge={bridge} changeServer={changeServer} />
       )}

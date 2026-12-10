@@ -6,6 +6,7 @@ import {
   writeText as writeTextToClipboard,
 } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import type { PublishBridge, SetupAccount, SetupStage } from "./components/Publish";
 import type { DesktopBridge } from "./desktop";
 import type { ServerBridge } from "./desktop-root";
 
@@ -81,5 +82,33 @@ export function tauriServer(): ServerBridge {
     address: () => invoke<string | null>("server_address"),
     connect: (address) => invoke<string>("connect_server", { address }),
     forget: () => invoke<void>("forget_server"),
+  };
+}
+
+/** Rust が公開の段階とアカウントの一覧を知らせるイベント（lib.rs と合わせる）。 */
+const SETUP_STAGE_EVENT = "kakitome://setup-stage";
+const SETUP_ACCOUNTS_EVENT = "kakitome://setup-accounts";
+
+/** イベントを聞き、やめる関数を返す。listen が終わる前にやめても外れるようにする。 */
+function subscribe<T>(event: string, listener: (payload: T) => void): () => void {
+  let stopped = false;
+  let unlisten: (() => void) | null = null;
+  void listen<T>(event, (e) => listener(e.payload)).then((off) => {
+    if (stopped) off();
+    else unlisten = off;
+  });
+  return () => {
+    stopped = true;
+    unlisten?.();
+  };
+}
+
+/** Rust の部分が動かす公開の手順（design.md 15 章）。 */
+export function tauriPublish(): PublishBridge {
+  return {
+    publish: () => invoke<string>("publish_server"),
+    onStage: (listener) => subscribe<SetupStage>(SETUP_STAGE_EVENT, listener),
+    onAccounts: (listener) => subscribe<SetupAccount[]>(SETUP_ACCOUNTS_EVENT, listener),
+    chooseAccount: (id) => invoke<void>("choose_account", { id }),
   };
 }
