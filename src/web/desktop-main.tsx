@@ -2,6 +2,7 @@ import { render } from "preact";
 import { useMemo } from "preact/hooks";
 import { App } from "./App";
 import { tauriAutostart } from "./autostart";
+import { AppUpdate } from "./components/AppUpdate";
 import { Publish } from "./components/Publish";
 import { QrCode } from "./components/QrCode";
 import {
@@ -15,6 +16,7 @@ import {
 import { DesktopGate } from "./desktop-gate";
 import { DesktopRoot } from "./desktop-root";
 import {
+  tauriAppUpdate,
   tauriBridge,
   tauriClipboard,
   tauriOpenExternal,
@@ -78,24 +80,29 @@ export function renderDesktop(root: HTMLElement): void {
   const server = tauriServer();
   const publish = tauriPublish();
   const update = tauriPublish("update");
+  const appUpdate = tauriAppUpdate();
   render(
-    <DesktopRoot
-      server={server}
-      publish={(done, cancel) => (
-        <Publish
-          bridge={publish}
-          onDone={done}
-          onCancel={cancel}
-          doneExtra={(address) => <QrCode url={`${address}/`} />}
-        />
-      )}
-      update={(done, cancel) => (
-        <Publish mode="update" bridge={update} onDone={done} onCancel={cancel} />
-      )}
-      board={(address, changeServer) => (
-        <Board key={address} address={address} bridge={bridge} changeServer={changeServer} />
-      )}
-    />,
+    <>
+      {/* 新しい版の知らせは、どの画面でも出す（AC-14-14） */}
+      <AppUpdate bridge={appUpdate} />
+      <DesktopRoot
+        server={server}
+        publish={(done, cancel) => (
+          <Publish
+            bridge={publish}
+            onDone={done}
+            onCancel={cancel}
+            doneExtra={(address) => <QrCode url={`${address}/`} />}
+          />
+        )}
+        update={(done, cancel) => (
+          <Publish mode="update" bridge={update} onDone={done} onCancel={cancel} />
+        )}
+        board={(address, changeServer) => (
+          <Board key={address} address={address} bridge={bridge} changeServer={changeServer} />
+        )}
+      />
+    </>,
     root,
   );
 }

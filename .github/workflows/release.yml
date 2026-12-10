@@ -1,0 +1,88 @@
+# デスクトップアプリのリリース（T-98、T-107。design.md 14 章「ビルドと配り方」）
+# v0.2.0 のようなタグを打つと、mac（Apple Silicon と Intel）と Windows の版をビルドして GitHub Releases に置く。
+# アプリに入れる Node と wrangler（T-107）は OS と CPU ごとに違うので、それぞれの OS と CPU の上でビルドする。
+# 署名は更新の署名（AC-14-14）だけ。秘密鍵は secrets の TAURI_SIGNING_PRIVATE_KEY に置く。
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  create-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      release_id: ${{ steps.create.outputs.release_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      # タグとアプリの版が合わないときと、更新の公開鍵がないときは、ここで止める
+      - run: node scripts/check-release.ts "$GITHUB_REF_NAME"
+      # 3 つのビルドが同じリリースに置けるよう、先に下書きのリリースを作る
+      - id: create
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "kakitome $GITHUB_REF_NAME" --notes "kakitome $GITHUB_REF_NAME"
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | .id")
+          echo "release_id=$id" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: create-release
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - runner: macos-latest # Apple Silicon
+          - runner: macos-15-intel # Intel
+          - runner: windows-latest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # 窓に入れる画面（tauri.conf.json の frontendDist）
+      - run: pnpm run build:desktop
+      # アプリに入れる公開の道具（T-107）。この OS と CPU の Node と wrangler を入れる
+      - run: pnpm run prepare:selfhost
+      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: apps/desktop
+          tauriScript: pnpm exec tauri
+          releaseId: ${{ needs.create-release.outputs.release_id }}
+          uploadUpdaterJson: true
+
+  publish-release:
+    needs: [create-release, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # 全部のビルドが置けたら、下書きをやめる。アプリは最新のリリースの latest.json を見る
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest

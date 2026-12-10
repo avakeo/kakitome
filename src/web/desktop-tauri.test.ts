@@ -24,6 +24,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: mocks.listen }));
 
 import {
   isOpenableUrl,
+  tauriAppUpdate,
   tauriBridge,
   tauriClipboard,
   tauriOpenExternal,
@@ -108,6 +109,16 @@ describe("デスクトップのつなぐサーバーと公開（T-103、T-105）
       ["publish_server"],
       ["choose_account", { id: "acc1" }],
       ["choose_account", { id: null }],
+    ]);
+  });
+
+  it("AC-14-14 アプリの更新は、Rust の命令で確かめて入れる", async () => {
+    const updates = tauriAppUpdate();
+    await updates.check();
+    await updates.install();
+    expect(mocks.invoke.mock.calls.slice(-2)).toEqual([
+      ["check_app_update"],
+      ["install_app_update"],
     ]);
   });
 

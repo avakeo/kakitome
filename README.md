@@ -39,3 +39,40 @@ R2 をまだ有効にしていないアカウントでは、途中で止まっ�
 pnpm install
 pnpm run dev
 ```
+
+## デスクトップアプリをリリースする
+
+`v0.2.0` のようなタグを打つと、GitHub Actions（`.github/workflows/release.yml`）が mac（Apple Silicon と Intel）と Windows の版をビルドし、GitHub Releases に置く。アプリは最新のリリースの `latest.json` を見て、新しい版を知らせる。
+
+最初の 1 回だけ、更新の署名の鍵を作る。秘密鍵はリポジトリにも会話にも出さない。
+
+1. 鍵を作る
+
+   ```bash
+   pnpm --dir apps/desktop exec tauri signer generate -w ~/.tauri/kakitome.key
+   ```
+
+2. 秘密鍵とそのパスワードを、GitHub の secrets の `TAURI_SIGNING_PRIVATE_KEY` と `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` に入れる
+
+   ```bash
+   gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/kakitome.key
+   ```
+
+   ```bash
+   gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+   ```
+
+3. 公開鍵（`~/.tauri/kakitome.key.pub` の中身）を、`apps/desktop/src-tauri/tauri.conf.json` の `plugins.updater.pubkey` に入れてコミットする。公開鍵がない版には、更新を確かめる部分が入らない
+
+版を出すたびに、次をする。
+
+1. `apps/desktop/src-tauri/tauri.conf.json` と `apps/desktop/src-tauri/Cargo.toml` の `version` を上げてコミットする
+2. タグを打って push する。タグと版が合わないときと、公開鍵がないときは、ビルドの前に止まる
+
+   ```bash
+   git tag v0.2.0
+   ```
+
+   ```bash
+   git push origin v0.2.0
+   ```

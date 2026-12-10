@@ -521,6 +521,8 @@ ADR-8、ADR-9 で決めた形。受け入れ条件は spec.md の F14。ここ�
 
 - アプリのコードは `apps/desktop/` に置く（Tauri の設定と Rust の部分）。画面は src/web を使い、`vite build --mode desktop` でデスクトップ用の設定（API の宛先、Bearer、blob: の画像）にする
 - GitHub Actions で、タグを打ったら mac（Apple Silicon と Intel）と Windows の版をビルドし、GitHub Releases に置く。署名（Apple、Microsoft）はしない。更新の署名だけはする
+- リリースは `.github/workflows/release.yml`。下書きのリリースを作り、3 つのビルドがそこに置き、最後に下書きをやめる。tauri-action が更新の `latest.json` を置き、アプリは `https://github.com/avakeo/kakitome/releases/latest/download/latest.json` を見る
+- 更新の公開鍵は `tauri.conf.json` に置く（公開してよい値）。秘密鍵は GitHub の secrets にだけ置く。公開鍵がない開発のビルドでは、更新の部品を入れない。タグとアプリの版が合わないときと、公開鍵がないときは、`scripts/check-release.ts` がビルドの前に止める
 - Rust のテストは `cargo test` で動かし、CI に足す
 
 ### テストの方針

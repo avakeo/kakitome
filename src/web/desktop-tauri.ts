@@ -6,6 +6,7 @@ import {
   writeText as writeTextToClipboard,
 } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import type { AppUpdateBridge } from "./components/AppUpdate";
 import type { PublishBridge, SetupAccount, SetupStage } from "./components/Publish";
 import type { DesktopBridge } from "./desktop";
 import type { ServerBridge, UpdateNeed } from "./desktop-root";
@@ -111,5 +112,13 @@ export function tauriPublish(mode: "publish" | "update" = "publish"): PublishBri
     onStage: (listener) => subscribe<SetupStage>(SETUP_STAGE_EVENT, listener),
     onAccounts: (listener) => subscribe<SetupAccount[]>(SETUP_ACCOUNTS_EVENT, listener),
     chooseAccount: (id) => invoke<void>("choose_account", { id }),
+  };
+}
+
+/** アプリの更新。確かめるのも入れるのも Rust の部分が行う（AC-14-14）。 */
+export function tauriAppUpdate(): AppUpdateBridge {
+  return {
+    check: () => invoke<string | null>("check_app_update"),
+    install: () => invoke<void>("install_app_update"),
   };
 }
