@@ -1,6 +1,5 @@
 import { render } from "preact";
 import { useMemo } from "preact/hooks";
-import { App } from "./App";
 import { tauriAutostart } from "./autostart";
 import { AppUpdate } from "./components/AppUpdate";
 import { Publish } from "./components/Publish";
