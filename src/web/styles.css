@@ -329,6 +329,14 @@ button.link {
   font-weight: bold;
 }
 
+.qr {
+  margin: 0;
+}
+
+.qr svg {
+  display: block;
+}
+
 .login-modes {
   display: flex;
   flex-wrap: wrap;

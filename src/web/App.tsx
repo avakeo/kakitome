@@ -46,7 +46,13 @@ export type AppProps = {
   /** デスクトップでは、パスキーの設定をこの URL（Web 版のトップ）で開く（AC-14-4）。 */
   settingsUrl?: string | undefined;
   /** デスクトップだけ。つないでいるサーバーと、変えるボタン（AC-15-12）。 */
-  server?: { address: string; onChange: () => void } | undefined;
+  server?:
+    | {
+        address: string;
+        onChange: () => void;
+        qr?: (() => import("preact").ComponentChildren) | undefined;
+      }
+    | undefined;
 };
 
 /** このブラウザが PNG の画像をクリップボードに入れられるなら、その方法を返す。 */

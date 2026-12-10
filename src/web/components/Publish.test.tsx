@@ -68,6 +68,21 @@ describe("公開の画面（T-105）", () => {
     expect(fake.onDone).toHaveBeenCalledWith("https://kakitome.me.workers.dev");
   });
 
+  it("AC-15-11 終わった画面に、スマホ用の QR コードを出す", async () => {
+    const fake = fakeBridge();
+    render(
+      <Publish
+        bridge={fake.bridge}
+        onDone={() => {}}
+        onCancel={() => {}}
+        doneExtra={(address) => <p>{`QR: ${address}`}</p>}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cloudflare にログインして公開する" }));
+    await fake.resolve("https://kakitome.me.workers.dev");
+    expect(await screen.findByText("QR: https://kakitome.me.workers.dev")).toBeTruthy();
+  });
+
   it("AC-15-3 アカウントが複数なら選ばせ、選んだ ID を返す", async () => {
     const fake = show();
     fireEvent.click(screen.getByRole("button", { name: "Cloudflare にログインして公開する" }));

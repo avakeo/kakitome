@@ -3,6 +3,7 @@ import { useMemo } from "preact/hooks";
 import { App } from "./App";
 import { tauriAutostart } from "./autostart";
 import { Publish } from "./components/Publish";
+import { QrCode } from "./components/QrCode";
 import {
   createDesktopAccount,
   createDesktopApi,
@@ -48,7 +49,7 @@ function Board({
       imageClipboard: clipboard,
       onOpenExternal: (url: string) => void tauriOpenExternal(url),
       settingsUrl: address,
-      server: { address, onChange: changeServer },
+      server: { address, onChange: changeServer, qr: () => <QrCode url={`${address}/`} /> },
     };
   }, [address, bridge, changeServer]);
   return (
@@ -79,7 +80,14 @@ export function renderDesktop(root: HTMLElement): void {
   render(
     <DesktopRoot
       server={server}
-      publish={(done, cancel) => <Publish bridge={publish} onDone={done} onCancel={cancel} />}
+      publish={(done, cancel) => (
+        <Publish
+          bridge={publish}
+          onDone={done}
+          onCancel={cancel}
+          doneExtra={(address) => <QrCode url={`${address}/`} />}
+        />
+      )}
       board={(address, changeServer) => (
         <Board key={address} address={address} bridge={bridge} changeServer={changeServer} />
       )}
