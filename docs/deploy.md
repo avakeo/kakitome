@@ -1,6 +1,8 @@
 # 公開の手順（T-81）
 
-kakitome を Cloudflare の workers.dev に公開する手順。アカウントと秘密の値は人だけが扱う。
+kakitome を Cloudflare の workers.dev に、コマンドで手で公開する手順。アカウントと秘密の値は人だけが扱う。
+
+デスクトップアプリを使う人は、この手順の代わりに、アプリを開いて「Cloudflare に公開する」を押せばよい（design.md 15 章、T-100〜T-109 で作る）。ここに書いた手順は、`kakitome.avakeo.workers.dev` のように、リポジトリから手で公開するときに使う。
 各手順の「する人」が「Claude」のものは、人が値を伝えれば Claude が行う。
 
 ## 公開するアドレス

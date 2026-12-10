@@ -151,6 +151,23 @@
 | T-98 | 配り方：GitHub Actions で mac と Windows の版をビルドし、GitHub Releases に置く。更新の署名と自動更新 | タグを打つと Releases に置かれる。AC-14-14 を mac で手で確かめる | T-97 |
 | T-99 | 通しの確認：mac と Windows の実機で F14 を確かめる。別の目線のセキュリティレビュー | 結果を `docs/review/manual-checks.md` に書く。レビューの指摘の一覧から、直すものを人が決める | T-96、T-98 |
 
+## M9. アプリからの公開（次の版）
+
+2026-12-11 に追加。構成は design.md の 15 章。ブランチは `feat/m9-selfhost` にする。セキュリティレビューは、ユーザーの判断で、M8 と M9 の実装をすべて終えてからまとめて行う（T-99 と T-109）。
+
+| ID | 作業 | 完了の定義 | 依存 |
+|---|---|---|---|
+| T-100 | 試し：本物のアカウントで、design.md 15 章の wrangler の動き（スコープ、`wrangler whoami --json`、`wrangler auth token` でのサブドメインの取得、`--secrets-file`、R2 が有効でないときのエラー）を確かめる。違えば design.md を直す | 結果を design.md 15 章に書く（人が `wrangler login` を許可する）。人の手が要るので、T-101 からの実装と並べて進め、違いが見つかったら直す | T-97 |
+| T-101 | Worker：`env.selfhost` の設定、`vite build --mode selfhost`、`RP_ID` が空なら 503、`/api/health` に版を足す。`scripts/check-deploy-config.ts` で `env.selfhost` を確かめる | AC-15-4 の Worker の部分のテストが通る。`pnpm run deploy` は今までどおり `env.production` を使う | T-97 |
+| T-102 | 画面：最初の登録の画面が `#setup-token=` を読み、入力欄に入れてアドレスから消す | AC-15-6 の画面のテストが通る | T-101 |
+| T-103 | アプリ：つなぐ先を設定ファイルから読む（Rust の `API_BASE`、画面の宛先、CSP）。「公開済みのサーバーにつなぐ」と、つなぐ先の変更 | AC-15-1、AC-15-10、AC-15-12 のテストが通る | T-101 |
+| T-104 | アプリ：公開の手順（setup モジュール）。偽の wrangler で、順番、飛ばし方、止まったときの後片付けを確かめる | AC-15-2〜AC-15-5、AC-15-7〜AC-15-9 の `cargo test` が通る | T-103 |
+| T-105 | 画面：公開の画面（段階の表示、アカウントの選択、止まったときの案内と「続ける」） | AC-15-2、AC-15-3、AC-15-8 の画面のテストが通る | T-104 |
+| T-106 | スマホへのつなぎ込み：QR コード（出すときに読み込む） | AC-15-11 のテストが通る。最初に読み込む JavaScript が 50KB 以下のまま | T-103 |
+| T-107 | 配り方：Node と wrangler と Worker のビルドをアプリに入れる。GitHub Actions のリリースで、OS と CPU ごとに入れる | `pnpm run desktop:dev` の窓から、偽でない wrangler の `--version` が動く。リリースのビルドが通る | T-98、T-104 |
+| T-108 | Worker の更新：版が合わないときに「サーバーを更新する」を出し、公開と同じ手順で更新する。README と deploy.md に使う人の手順を書く | design.md 15 章の「Worker の更新」のテストが通る | T-105、T-107 |
+| T-109 | 通しの確認：新しく作った Cloudflare のアカウントで、公開から最初の登録、スマホの QR コードまでを手で確かめる。M8 と M9 の別の目線のセキュリティレビュー | 結果を `docs/review/manual-checks.md` に書く。レビューの指摘の一覧から、直すものを人が決める | T-106、T-108 |
+
 ---
 
 ## 受け入れ条件と作業の対応
@@ -173,6 +190,7 @@
 | F12 設定 | T-11、T-23、T-41、T-73 |
 | F13 端末 | T-36、T-51、T-73、T-80 |
 | F14 デスクトップアプリ | T-90〜T-99 |
+| F15 アプリからの公開 | T-100〜T-109 |
 
 ## 気づいたこと
 
