@@ -56,42 +56,59 @@ function imageForm(input: NewImage): FormData {
 
 const itemPath = (id: string) => `/api/items/${encodeURIComponent(id)}`;
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<ApiResult<T>> {
-  let res: Response;
+/** 1 回の HTTP の送り方。ブラウザは Cookie、デスクトップは Bearer を付ける（T-95）。 */
+export type Send = (method: string, path: string, body?: unknown) => Promise<Response>;
+
+/** 本文とヘッダーを作る。ブラウザとデスクトップで同じ形にする。 */
+export function bodyInit(body: unknown): {
+  headers: Record<string, string>;
+  body: BodyInit | null;
+} {
   const form = body instanceof FormData;
-  try {
-    res = await fetch(path, {
-      method,
-      headers: body === undefined || form ? {} : { "content-type": "application/json" },
-      body: body === undefined ? null : form ? body : JSON.stringify(body),
-    });
-  } catch {
-    return { ok: false, problem: { status: 0, type: "network" } };
-  }
-  if (res.status === 204) return { ok: true, value: undefined as T };
-  const json: unknown = await res.json().catch(() => ({}));
-  if (!res.ok) return { ok: false, problem: { status: res.status, ...(json as object) } };
-  return { ok: true, value: json as T };
+  return {
+    headers: body === undefined || form ? {} : { "content-type": "application/json" },
+    body: body === undefined ? null : form ? body : JSON.stringify(body),
+  };
 }
 
-export const browserApi: Api = {
-  addText: (input) => request<ItemView>("POST", "/api/items", input),
-  updateText: (id, body) => request<ItemView>("PATCH", itemPath(id), { body }),
-  deleteItem: (id) => request<undefined>("DELETE", itemPath(id)),
-  restoreItem: (id) => request<ItemView>("POST", `${itemPath(id)}/restore`, {}),
-  consumeItem: (id) => request<{ consumed: boolean }>("POST", `${itemPath(id)}/consume`, {}),
-  addImage: (input) => request<ItemView>("POST", "/api/items/image", imageForm(input)),
-  getSettings: () => request<Settings>("GET", "/api/settings"),
-  getImage: async (id, version) => {
+/** API の呼び方。送り方だけを差し替えられる（design.md 14 章）。 */
+export function createApi(send: Send): Api {
+  async function request<T>(method: string, path: string, body?: unknown): Promise<ApiResult<T>> {
+    let res: Response;
     try {
-      const res = await fetch(imageUrl(id, version));
-      if (!res.ok) return { ok: false, problem: { status: res.status } };
-      return { ok: true, value: await res.blob() };
+      res = await send(method, path, body);
     } catch {
       return { ok: false, problem: { status: 0, type: "network" } };
     }
-  },
-};
+    if (res.status === 204) return { ok: true, value: undefined as T };
+    const json: unknown = await res.json().catch(() => ({}));
+    if (!res.ok) return { ok: false, problem: { status: res.status, ...(json as object) } };
+    return { ok: true, value: json as T };
+  }
+
+  return {
+    addText: (input) => request<ItemView>("POST", "/api/items", input),
+    updateText: (id, body) => request<ItemView>("PATCH", itemPath(id), { body }),
+    deleteItem: (id) => request<undefined>("DELETE", itemPath(id)),
+    restoreItem: (id) => request<ItemView>("POST", `${itemPath(id)}/restore`, {}),
+    consumeItem: (id) => request<{ consumed: boolean }>("POST", `${itemPath(id)}/consume`, {}),
+    addImage: (input) => request<ItemView>("POST", "/api/items/image", imageForm(input)),
+    getSettings: () => request<Settings>("GET", "/api/settings"),
+    getImage: async (id, version) => {
+      try {
+        const res = await send("GET", imageUrl(id, version));
+        if (!res.ok) return { ok: false, problem: { status: res.status } };
+        return { ok: true, value: await res.blob() };
+      } catch {
+        return { ok: false, problem: { status: 0, type: "network" } };
+      }
+    },
+  };
+}
+
+const sendWithCookies: Send = (method, path, body) => fetch(path, { method, ...bodyInit(body) });
+
+export const browserApi: Api = createApi(sendWithCookies);
 
 /** 変更の一覧を取る。ログインが切れていたら Unauthorized を投げる。 */
 export async function fetchChanges(since: number): Promise<Changes> {

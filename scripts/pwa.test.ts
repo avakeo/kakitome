@@ -16,6 +16,13 @@ describe("PWA（T-74）", () => {
     expect(denied("/")).toBe(false);
   });
 
+  it("AC-14-7 アプリのログインのページ（/app-login）は、古い Service Worker のキャッシュではなく毎回サーバーから読む", () => {
+    expect(denied("/app-login")).toBe(true);
+    expect(denied("/app-login?state=x")).toBe(true);
+    expect(denied("/app-login/")).toBe(true);
+    expect(denied("/app-loginx")).toBe(false);
+  });
+
   it("AC-9-1 ブラウザのバーなしで開けるように、standalone で、アイコンを 192px と 512px で持つ", () => {
     expect(MANIFEST.display).toBe("standalone");
     expect(MANIFEST.start_url).toBe("/");

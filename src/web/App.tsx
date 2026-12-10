@@ -6,6 +6,7 @@ import { ulid } from "../domain/ulid";
 import { DEFAULT_SETTINGS } from "../domain/validation";
 import { type Account, browserAccount } from "./account";
 import { type Api, browserApi, browserSyncDeps, type NewImage } from "./api";
+import type { Autostart } from "./autostart";
 import { browserImageDeps } from "./canvas";
 import { type AddResult, Composer } from "./components/Composer";
 import { Dots } from "./components/Dots";
@@ -17,7 +18,7 @@ import { messageFor } from "./messages";
 import { loadSlot, saveSlot } from "./slots";
 import { Sync } from "./sync";
 import { useNow } from "./use-now";
-import { useSync } from "./use-sync";
+import { useSync, type Visibility } from "./use-sync";
 
 type Clipboard = { writeText(text: string): Promise<void> };
 
@@ -34,6 +35,16 @@ export type AppProps = {
   account?: Account;
   /** ログインが切れたとき（Gate がログイン画面に戻す）。 */
   onUnauthorized?: () => void;
+  /** 窓の表示と非表示の知らせ（デスクトップ。T-95）。 */
+  visibility?: Visibility | undefined;
+  /** デスクトップで、Bearer で取った画像を blob: の URL にする（T-95）。 */
+  imageSrc?: ((id: string, version: "original" | "thumb") => Promise<string>) | undefined;
+  /** デスクトップだけ。自動起動の切り替え（AC-14-12）。 */
+  autostart?: Autostart | undefined;
+  /** デスクトップでは、Markdown のリンクをシステムのブラウザで開く（AC-14-11）。 */
+  onOpenExternal?: ((url: string) => void) | undefined;
+  /** デスクトップでは、パスキーの設定をこの URL（Web 版のトップ）で開く（AC-14-4）。 */
+  settingsUrl?: string | undefined;
 };
 
 /** このブラウザが PNG の画像をクリップボードに入れられるなら、その方法を返す。 */
@@ -62,6 +73,11 @@ export function App({
   imageClipboard: givenImageClipboard,
   onUnauthorized,
   account = browserAccount,
+  visibility,
+  imageSrc,
+  autostart,
+  onOpenExternal,
+  settingsUrl,
 }: AppProps) {
   const [view, setView] = useState<"board" | "settings">("board");
   const [imageClipboard] = useState(() =>
@@ -73,7 +89,7 @@ export function App({
   useState(() => {
     sync.onUnauthorized = () => unauthorizedRef.current?.();
   });
-  const state = useSync(sync);
+  const state = useSync(sync, visibility);
   const [slot, setSlot] = useState(() => loadSlot(localStorage));
   const [enterMode, setEnterMode] = useState(() => loadEnterMode(localStorage));
   const now = useNow();
@@ -266,6 +282,10 @@ export function App({
         onLoggedOut={() => onUnauthorized?.()}
         enterMode={enterMode}
         onEnterModeChange={changeEnterMode}
+        autostart={autostart}
+        onOpenPasskeyInBrowser={
+          onOpenExternal && settingsUrl ? () => onOpenExternal(settingsUrl) : undefined
+        }
       />
     );
   }
@@ -330,6 +350,8 @@ export function App({
         onDelete={remove}
         onSave={(item) => void save(item)}
         canCopyImage={imageClipboard !== null}
+        imageSrc={imageSrc}
+        onOpenExternal={onOpenExternal}
       />
       {undo ? (
         <p class="undo" role="status">

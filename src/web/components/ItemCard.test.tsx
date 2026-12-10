@@ -131,6 +131,15 @@ describe("画像の項目（T-69）", () => {
     expect(img.getAttribute("src")).toBe("/api/images/01JIMAGE0000000000000000AB?v=thumb");
   });
 
+  it("AC-14-4 デスクトップでは、Bearer で取った画像を blob: の URL で表示する", async () => {
+    const imageSrc = vi.fn(async () => "blob:kakitome");
+    render(<ItemCard item={image} now={NOW} imageSrc={imageSrc} />);
+
+    const img = screen.getByRole("img", { name: "画像" }) as HTMLImageElement;
+    await waitFor(() => expect(img.getAttribute("src")).toBe("blob:kakitome"));
+    expect(imageSrc).toHaveBeenCalledWith("01JIMAGE0000000000000000AB", "thumb");
+  });
+
   it("AC-3-7 画像は画面の幅に収まる大きさで表示する（item-image の class）", () => {
     render(<ItemCard item={image} now={NOW} />);
     expect(screen.getByRole("img", { name: "画像" }).classList.contains("item-image")).toBe(true);
@@ -300,6 +309,27 @@ describe("カードを押してコピーする（T-75）", () => {
     const link = await screen.findByRole("link", { name: "リンク" });
     link.addEventListener("click", (event) => event.preventDefault());
     fireEvent.click(link);
+    expect(onCopy).not.toHaveBeenCalled();
+  });
+
+  it("AC-14-11 デスクトップでは、Markdown のリンクをシステムのブラウザで開く", async () => {
+    const onCopy = vi.fn();
+    const onOpenExternal = vi.fn();
+    const loadMarkdown = vi.fn(async () => ({
+      renderMarkdown: () => '<a href="https://example.com/">リンク</a>',
+    }));
+    render(
+      <ItemCard
+        item={textItem({ body: "[リンク](https://example.com/)" })}
+        now={NOW}
+        onCopy={onCopy}
+        onOpenExternal={onOpenExternal}
+        loadMarkdown={loadMarkdown}
+      />,
+    );
+    const link = await screen.findByRole("link", { name: "リンク" });
+    fireEvent.click(link);
+    expect(onOpenExternal).toHaveBeenCalledWith("https://example.com/");
     expect(onCopy).not.toHaveBeenCalled();
   });
 

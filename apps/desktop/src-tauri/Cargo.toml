@@ -1,0 +1,43 @@
+[package]
+name = "kakitome-desktop"
+version = "0.1.0"
+description = "kakitome desktop app"
+edition = "2021"
+rust-version = "1.94"
+
+[lib]
+name = "kakitome_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "=2.7.6", features = [] }
+
+[dependencies]
+tauri = { version = "=2.12.7", features = ["tray-icon", "image-png"] }
+# 公開から 2 週間以上たった版を使う（2026-12-09 に選んだ）
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = "=1.0.154"
+# アプリのログイン（T-94）。どれも 2026-11-25 より前に公開された版
+base64 = "=0.23.1"
+keyring = { version = "=3.6.3", default-features = false, features = ["apple-native", "windows-native"] }
+rand = "=0.10.4"
+sha2 = "=0.11.1"
+ureq = { version = "=3.5.2", default-features = false, features = ["native-tls", "json"] }
+url = "=2.5.9"
+# トレイ、ショートカットキー、自動起動（T-96）
+tauri-plugin-autostart = "=2.7.0"
+tauri-plugin-global-shortcut = "=2.4.1"
+tauri-plugin-positioner = { version = "=2.4.0", features = ["tray-icon"] }
+# クリップボードと外のリンク（T-97）
+tauri-plugin-clipboard-manager = "=2.5.0"
+tauri-plugin-opener = "=2.7.3"
+
+[dev-dependencies]
+tiny_http = "=0.12.0"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

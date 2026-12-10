@@ -1,7 +1,18 @@
 import { DurableObject } from "cloudflare:workers";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
+import {
+  ACCESS_TOKEN_TTL_MS,
+  ACCESS_TOKEN_TTL_SECONDS,
+  type AppDevice,
+  appSessionLabel,
+  isAppDevice,
+  isLoopbackPort,
+  isPkceValue,
+  pkceChallenge,
+} from "../domain/app-auth";
 import type { Changes } from "../domain/changes";
 import type { Settings } from "../domain/validation";
+import { insertAppCode, takeAppCode } from "./app-codes";
 import { issueChallenge, takeChallenge } from "./challenges";
 import { imageKeys } from "./image-keys";
 import {
@@ -47,15 +58,19 @@ import { migrate } from "./schema";
 import {
   findActiveSession,
   findActiveSessionById,
+  findAppSessionByRefresh,
+  findUsedRefreshToken,
   hasFreshReauth,
   hashToken,
   insertSession,
+  isActiveAppSession,
   isActiveSession,
   isTokenShape,
   listActiveSessions,
   markReauth,
   newToken,
   revokeSession,
+  rotateAppTokens,
   type SessionListItem,
   type SessionView,
 } from "./sessions";
@@ -81,6 +96,7 @@ import {
   verifyAuthentication,
   verifyRegistration,
 } from "./webauthn";
+import { insertWsTicket, takeWsTicket as takeWsTicketRow } from "./ws-tickets";
 
 export type SetupOptionsResult =
   | { ok: true; options: CreationOptions }
@@ -106,6 +122,27 @@ export type RecoveryLoginResult =
   | { ok: false; error: "invalid-code" };
 
 export type ReauthRequired = { ok: false; error: "reauth-required" };
+
+export type AppTokens = { accessToken: string; refreshToken: string; expiresIn: number };
+
+export type AppAuthorizeOptionsResult =
+  | { ok: true; options: RequestOptions }
+  | Locked
+  | { ok: false; error: "invalid-request" };
+
+export type AppAuthorizeVerifyResult =
+  | { ok: true; code: string }
+  | Locked
+  | { ok: false; error: "invalid-request" | "invalid-challenge" | "verification-failed" };
+
+export type AppTokenResult =
+  | { ok: true; tokens: AppTokens }
+  | { ok: true; reauthenticated: true }
+  | { ok: false; error: "invalid-request" | "invalid-code" };
+
+export type AppRefreshResult =
+  | { ok: true; tokens: AppTokens }
+  | { ok: false; error: "invalid-request" | "invalid-token" };
 
 export type SetupVerifyResult =
   | { ok: true; recoveryCodes: string[]; token: string; session: SessionView }
@@ -392,6 +429,221 @@ export class Board extends DurableObject<Env> {
     return { ok: true, ...issued };
   }
 
+  /** アプリのログインか、確かめ直しか。確かめ直しは、有効なアプリのセッションが要る（T-93）。 */
+  private appLoginPurpose(input: {
+    purpose?: unknown;
+    sessionId?: unknown;
+  }): { purpose: "login" | "reauth"; sessionId: string | null } | null {
+    const purpose = input.purpose ?? "login";
+    if (purpose === "login") return { purpose: "login", sessionId: null };
+    if (purpose !== "reauth") return null;
+    if (typeof input.sessionId !== "string") return null;
+    if (!isActiveAppSession(this.ctx.storage.sql, input.sessionId, this.now())) return null;
+    return { purpose: "reauth", sessionId: input.sessionId };
+  }
+
+  /** アプリのログインのオプションを返す。パスキーで確かめる（AC-14-7）。 */
+  async appAuthorizeOptions(input: {
+    port: unknown;
+    codeChallenge: unknown;
+    device: unknown;
+    purpose?: unknown;
+    sessionId?: unknown;
+  }): Promise<AppAuthorizeOptionsResult> {
+    const purpose = this.appLoginPurpose(input);
+    if (
+      !purpose ||
+      !isLoopbackPort(input.port) ||
+      !isPkceValue(input.codeChallenge) ||
+      !isAppDevice(input.device)
+    ) {
+      return { ok: false, error: "invalid-request" };
+    }
+    const sql = this.ctx.storage.sql;
+    const challenge = this.ctx.storage.transactionSync(() =>
+      issueChallenge(sql, "app-login", this.now()),
+    );
+    return { ok: true, options: await authenticationOptions(readConfig(this.env), challenge) };
+  }
+
+  /**
+   * アプリのログインでパスキーを確かめ、1 回だけ使える認可コードを返す（AC-14-7）。
+   * ブラウザでログイン済みでも、ここではパスキーの応答が要る。
+   */
+  async appAuthorizeVerify(input: {
+    port: unknown;
+    codeChallenge: unknown;
+    device: unknown;
+    purpose?: unknown;
+    sessionId?: unknown;
+    response: AuthenticationResponseJSON;
+  }): Promise<AppAuthorizeVerifyResult> {
+    const purpose = this.appLoginPurpose(input);
+    if (
+      !purpose ||
+      !isLoopbackPort(input.port) ||
+      !isPkceValue(input.codeChallenge) ||
+      !isAppDevice(input.device)
+    ) {
+      return { ok: false, error: "invalid-request" };
+    }
+    const attempt = this.ctx.storage.transactionSync(() =>
+      beginAttempt(this.ctx.storage.sql, this.now()),
+    );
+    if (!attempt.ok) return { ok: false, error: "locked", retryAt: attempt.retryAt };
+    const verified = await this.verifyAssertion(input.response, "app-login");
+    if (!verified.ok) return verified;
+
+    const code = newToken();
+    const codeHash = await hashToken(code);
+    const device: AppDevice = input.device;
+    const accepted = this.ctx.storage.transactionSync(() => {
+      const sql = this.ctx.storage.sql;
+      const now = this.now();
+      // パスキーを確かめている間に、セッションが無効になったかもしれない
+      if (
+        purpose.purpose === "reauth" &&
+        (!purpose.sessionId || !isActiveAppSession(sql, purpose.sessionId, now))
+      ) {
+        return false;
+      }
+      touchCredential(sql, verified.credentialId, verified.counter, now);
+      resetAttempts(sql);
+      insertAppCode(
+        sql,
+        {
+          codeHash,
+          codeChallenge: input.codeChallenge as string,
+          port: input.port as number,
+          device,
+          purpose: purpose.purpose,
+          sessionId: purpose.sessionId,
+        },
+        now,
+      );
+      return true;
+    });
+    if (!accepted) return { ok: false, error: "invalid-request" };
+    return { ok: true, code };
+  }
+
+  /** 認可コードと PKCE の検証値を、アクセストークンとリフレッシュトークンに換える（AC-14-7）。 */
+  async exchangeAppCode(input: { code: string; verifier: string }): Promise<AppTokenResult> {
+    if (!isTokenShape(input.code) || !isPkceValue(input.verifier)) {
+      return { ok: false, error: "invalid-request" };
+    }
+    const accessToken = newToken();
+    const refreshToken = newToken();
+    const [codeHash, challenge, tokenHash, refreshTokenHash] = await Promise.all([
+      hashToken(input.code),
+      pkceChallenge(input.verifier),
+      hashToken(accessToken),
+      hashToken(refreshToken),
+    ]);
+    const sql = this.ctx.storage.sql;
+    const accepted = this.ctx.storage.transactionSync((): "tokens" | "reauth" | null => {
+      const now = this.now();
+      const appCode = takeAppCode(sql, codeHash, now);
+      // 検証値が違っても、コードは使用済みにする
+      if (!appCode || appCode.codeChallenge !== challenge) return null;
+      if (appCode.purpose === "reauth") {
+        // 確かめ直しでは新しいトークンを作らず、そのセッションの時刻だけを進める
+        if (!appCode.sessionId || !isActiveAppSession(sql, appCode.sessionId, now)) return null;
+        markReauth(sql, appCode.sessionId, now);
+        return "reauth";
+      }
+      insertSession(
+        sql,
+        {
+          tokenHash,
+          label: appSessionLabel(appCode.device),
+          reauthAt: now,
+          kind: "app",
+          refreshTokenHash,
+          accessExpiresAt: now + ACCESS_TOKEN_TTL_MS,
+        },
+        now,
+      );
+      return "tokens";
+    });
+    if (accepted === null) return { ok: false, error: "invalid-code" };
+    if (accepted === "reauth") return { ok: true, reauthenticated: true };
+    return {
+      ok: true,
+      tokens: { accessToken, refreshToken, expiresIn: ACCESS_TOKEN_TTL_SECONDS },
+    };
+  }
+
+  /**
+   * リフレッシュトークンで、アクセストークンとリフレッシュトークンを作り直す（AC-14-9）。
+   * 使い終わったリフレッシュトークンがまた来たら、盗まれたとみなしてセッションごと無効にする。
+   */
+  async refreshAppTokens(refreshToken: string): Promise<AppRefreshResult> {
+    if (!isTokenShape(refreshToken)) return { ok: false, error: "invalid-request" };
+    const oldRefreshTokenHash = await hashToken(refreshToken);
+    const accessToken = newToken();
+    const nextRefreshToken = newToken();
+    const [tokenHash, refreshTokenHash] = await Promise.all([
+      hashToken(accessToken),
+      hashToken(nextRefreshToken),
+    ]);
+    const sql = this.ctx.storage.sql;
+    const result = this.ctx.storage.transactionSync(
+      (): { ok: true } | { ok: false; revokedSessionId: string | null } => {
+        const now = this.now();
+        const session = findAppSessionByRefresh(sql, oldRefreshTokenHash, now);
+        if (session) {
+          const rotated = rotateAppTokens(
+            sql,
+            {
+              sessionId: session.id,
+              oldRefreshTokenHash,
+              tokenHash,
+              refreshTokenHash,
+              accessExpiresAt: now + ACCESS_TOKEN_TTL_MS,
+            },
+            now,
+          );
+          return rotated ? { ok: true } : { ok: false, revokedSessionId: null };
+        }
+        // 使い終わったものなら、盗まれたとみなしてセッションごと無効にする
+        const reusedSessionId = findUsedRefreshToken(sql, oldRefreshTokenHash);
+        if (reusedSessionId) {
+          revokeSession(sql, reusedSessionId, now);
+          return { ok: false, revokedSessionId: reusedSessionId };
+        }
+        return { ok: false, revokedSessionId: null };
+      },
+    );
+    if (!result.ok) {
+      if (result.revokedSessionId) this.closeSockets(result.revokedSessionId);
+      return { ok: false, error: "invalid-token" };
+    }
+    return {
+      ok: true,
+      tokens: { accessToken, refreshToken: nextRefreshToken, expiresIn: ACCESS_TOKEN_TTL_SECONDS },
+    };
+  }
+
+  /** WebSocket のチケットを作る（T-92）。30 秒だけ有効で、1 回だけ使える。 */
+  async issueWsTicket(sessionId: string): Promise<string> {
+    const ticket = newToken();
+    const ticketHash = await hashToken(ticket);
+    this.ctx.storage.transactionSync(() => {
+      insertWsTicket(this.ctx.storage.sql, { ticketHash, sessionId }, this.now());
+    });
+    return ticket;
+  }
+
+  /** チケットを使い、結び付けたセッションの ID を返す。期限切れ、使い終わったものなら null。 */
+  async takeWsTicket(ticket: string): Promise<string | null> {
+    if (!isTokenShape(ticket)) return null;
+    const ticketHash = await hashToken(ticket);
+    return this.ctx.storage.transactionSync(() =>
+      takeWsTicketRow(this.ctx.storage.sql, ticketHash, this.now()),
+    );
+  }
+
   /**
    * 回復コードでログインする。使った回復コードは使用済みにする。
    * ログインした直後にパスキーを足せるよう、確かめ直した状態のセッションを作る（AC-8-11、AC-8-12）。
@@ -529,7 +781,7 @@ export class Board extends DurableObject<Env> {
   /** ログインの応答の、チャレンジと署名を確かめる。チャレンジは確かめる前に消す。 */
   private async verifyAssertion(
     response: AuthenticationResponseJSON,
-    purpose: "login" | "reauth",
+    purpose: "login" | "reauth" | "app-login",
   ): Promise<
     | { ok: true; credentialId: string; counter: number }
     | { ok: false; error: "invalid-challenge" | "verification-failed" }
