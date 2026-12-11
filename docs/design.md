@@ -440,12 +440,14 @@ ADR-8、ADR-9 で決めた形。受け入れ条件は spec.md の F14。ここ�
 | 部品 | 使うもの | 役割 |
 |---|---|---|
 | トレイと窓 | Tauri の tray、tauri-plugin-positioner | アイコンのそばに、枠のない窓を出す。窓の外を押したら隠す。mac は Dock に出さない（ActivationPolicy::Accessory） |
-| ショートカットキー | tauri-plugin-global-shortcut | Cmd+Shift+K（Windows は Ctrl+Shift+K）で開け閉めする（AC-14-3） |
+| ショートカットキー | tauri-plugin-global-shortcut | Cmd+Shift+K（Windows は Ctrl+Shift+K）で開け閉めする（AC-14-3）。Cmd+Shift+J（Windows は Ctrl+Shift+J）でクリップボードを送る（AC-14-15）。どちらも設定で変えられる（AC-14-19） |
 | 自動起動 | tauri-plugin-autostart | 設定で切れる（AC-14-12） |
 | クリップボード | tauri-plugin-clipboard-manager | テキストと画像をコピーする（AC-14-5）。WebView のクリップボードは、OS によって画像を扱えないため |
 | 外のリンク | tauri-plugin-opener | `https:`・`http:`・`mailto:` だけを、システムのブラウザで開く（AC-14-11） |
 | トークンの保管 | keyring（Rust） | リフレッシュトークンを、mac はキーチェーン、Windows は資格情報マネージャーに置く（AC-14-9） |
 | 更新 | tauri-plugin-updater | GitHub Releases に置いた新しい版を、署名を確かめてから入れる（AC-14-14） |
+| 通知 | tauri-plugin-notification | クリップボードを送った結果を知らせる（AC-14-18） |
+| 端末の設定 | tauri-plugin-store | 送る先のスロットと 2 つのショートカットキーを、アプリのデータの場所の `settings.json` に置く（AC-14-16、AC-14-19） |
 
 ### ログインの流れ
 
@@ -488,6 +490,32 @@ ADR-8、ADR-9 で決めた形。受け入れ条件は spec.md の F14。ここ�
 
 - 窓を隠したら WebSocket を切り、タイマーも止める（AC-14-13）。Rust が窓の表示と非表示を画面に知らせる
 - 窓を開いたら、最新を取りに行き、WebSocket をつなぐ（AC-14-6）。アクセストークンが切れていれば、先に作り直す
+- クリップボードを送るとき（次の節）だけは、窓を隠したまま項目の追加の API を呼ぶ。WebSocket はつながず、差分も取らない（AC-14-13 の例外）
+
+### クリップボードを送る（AC-14-15〜AC-14-19）
+
+窓を開かずに、いまのクリップボードの中身を、設定で選んだスロットに送る。
+
+1. 送るキーを押すか、トレイのメニューの「クリップボードを送る」を押すと、Rust が隠れたままの画面に `send-clipboard` のイベントを送る。窓は開かない
+2. 画面が、tauri-plugin-clipboard-manager でクリップボードを読む。テキストがあればテキスト、なければ画像を見る。両方なければ「送れるものがありません」と通知して終わる
+3. 画像は RGBA の画素で届くので、OffscreenCanvas で PNG にしてから、画面から追加するときと同じ処理（形式の確認、メタデータの除去、上限を超えたときの圧縮、縮小版の作成。6 章）に渡す
+4. 送る先のスロットと既定の寿命で、`POST /api/items` または `POST /api/items/image` を呼ぶ。項目の id（ULID）も、画面から追加するときと同じく画面が作る。アクセストークンが切れていれば、先に作り直す
+5. 結果を OS の通知で知らせる。通知の文は「スロット N に送りました」と、送れなかった理由（クリップボードが空、形式が違う、上限を超えた、つながっていない、ログインしていない）だけにし、項目の中身は出さない。通知は OS の通知センターに残り、パスワードを送ることもあるため
+
+画像の処理とテキストの検証は、すでに画面の TypeScript にある。Rust に書き直さず、隠れた画面で動かす。隠した窓の WebView で処理が止まったり遅れたりしないかは、T-110 で mac と Windows の実機で確かめる。止まるようなら、止めて聞く。
+
+### 端末の設定（送る先とショートカットキー）
+
+| 設定 | 初期値 | 置き場所 |
+|---|---|---|
+| 送る先のスロット | 1 つ目（0） | `settings.json`（tauri-plugin-store） |
+| 窓を開け閉めするキー | mac は `Cmd+Shift+K`、Windows は `Ctrl+Shift+K` | 同上 |
+| クリップボードを送るキー | mac は `Cmd+Shift+J`、Windows は `Ctrl+Shift+J` | 同上 |
+
+- Enter の動き（AC-12-6）と同じく端末ごとの設定なので、サーバーには置かない。Rust が起動時にショートカットキーを登録するため、画面の localStorage ではなく Rust から読める `settings.json` に置く
+- 設定の画面は、IPC の命令 `get_desktop_settings` と `set_desktop_settings` で読み書きする。キーを変えるときは、Rust が新しいキーを登録してから古いキーを外す。登録に失敗したら（ほかのアプリが使っている、など）古いキーのまま、画面にエラーを返す（AC-14-19）
+- 2 つのキーが同じになる組み合わせは、画面と Rust の両方で断る
+- ショートカットキーの文字列は、tauri-plugin-global-shortcut が解釈できる形（`CommandOrControl+Shift+K` など）で置く
 
 ### アプリの守り方
 
@@ -500,6 +528,9 @@ ADR-8、ADR-9 で決めた形。受け入れ条件は spec.md の F14。ここ�
 | 画面から、アプリの機能を広く使われる | Tauri の capabilities で、使う命令だけを許す。シェルを開く命令は入れない。リリースの版では開発者ツールを閉じる |
 | リフレッシュトークンを盗まれる | 作り直しのたびに替え、使い回しが来たらセッションごと無効にする。ほかの端末から無効にもできる |
 | 偽の更新を入れさせる | 更新のファイルは、Tauri の更新用の鍵で署名を確かめる。秘密鍵は GitHub の secrets に置く |
+| 送るキーをうっかり押して、クリップボードのパスワードなどを送ってしまう | 送ったら必ず通知で知らせ、どのスロットに入ったかを出す。送った項目は寿命で消え、窓から消すこともできる |
+| 通知から、送った中身を覗かれる | 通知にはスロットの番号と結果だけを出し、項目の中身を出さない |
+| ほかのアプリが `settings.json` を書き換える | 置いてあるのは送る先とキーだけで、秘密の値はない。読むときに値の範囲（スロットは 0〜6、キーは解釈できる形）を確かめ、外れていれば初期値を使う |
 
 アプリの CSP は `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src https://<RP ID> wss://<RP ID> ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'` にする。
 
