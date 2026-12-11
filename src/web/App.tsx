@@ -12,6 +12,7 @@ import { type AddResult, Composer } from "./components/Composer";
 import { Dots } from "./components/Dots";
 import { Settings } from "./components/Settings";
 import { filledSlots, SlotView } from "./components/SlotView";
+import type { DesktopSettingsStore } from "./desktop-settings";
 import { type EnterMode, loadEnterMode, saveEnterMode } from "./enter-mode";
 import { type ImageDeps, prepareImage } from "./image-prep";
 import { messageFor } from "./messages";
@@ -41,6 +42,8 @@ export type AppProps = {
   imageSrc?: ((id: string, version: "original" | "thumb") => Promise<string>) | undefined;
   /** デスクトップだけ。自動起動の切り替え（AC-14-12）。 */
   autostart?: Autostart | undefined;
+  /** デスクトップだけ。送る先のスロットとショートカットキー（AC-14-16、AC-14-19）。 */
+  desktopSettings?: DesktopSettingsStore | undefined;
   /** デスクトップでは、Markdown のリンクをシステムのブラウザで開く（AC-14-11）。 */
   onOpenExternal?: ((url: string) => void) | undefined;
   /** デスクトップでは、パスキーの設定をこの URL（Web 版のトップ）で開く（AC-14-4）。 */
@@ -76,6 +79,7 @@ export function App({
   visibility,
   imageSrc,
   autostart,
+  desktopSettings,
   onOpenExternal,
   settingsUrl,
 }: AppProps) {
@@ -283,6 +287,7 @@ export function App({
         enterMode={enterMode}
         onEnterModeChange={changeEnterMode}
         autostart={autostart}
+        desktopSettings={desktopSettings}
         onOpenPasskeyInBrowser={
           onOpenExternal && settingsUrl ? () => onOpenExternal(settingsUrl) : undefined
         }

@@ -1,14 +1,16 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_positioner::{Position, WindowExt as PositionerWindowExt};
+use tauri_plugin_store::StoreExt;
 
 pub mod auth;
+pub mod settings;
 
 /// アプリがつなぐサーバー（design.md 14 章）。
 pub const API_BASE: &str = "https://kakitome.avakeo.workers.dev";
@@ -19,8 +21,8 @@ const MAIN_WINDOW: &str = "main";
 const TRAY_ID: &str = "main";
 /// 窓の表示と非表示を画面に知らせるイベント（desktop-tauri.ts と合わせる）。
 const VISIBILITY_EVENT: &str = "kakitome://visibility";
-/// 窓を開け閉めするショートカットキー（mac は Cmd、Windows は Ctrl。AC-14-3）。
-const TOGGLE_SHORTCUT: &str = "CommandOrControl+Shift+K";
+/// 端末の設定を置くファイル（アプリのデータの場所に作られる。design.md 14 章）。
+const SETTINGS_FILE: &str = "settings.json";
 /// トレイメニューの「開く／閉じる」の項目 ID。
 const MENU_TOGGLE: &str = "toggle";
 /// トレイメニューの「終了」の項目 ID。
@@ -132,6 +134,94 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
         manager.disable()
     };
     result.map_err(|error| error.to_string())
+}
+
+/// いまの端末の設定。キーが押されたとき、どちらのキーかをこれで見分ける（AC-14-19）。
+struct SettingsState(Mutex<settings::DesktopSettings>);
+
+/// OS へのキーの登録を、tauri-plugin-global-shortcut で行う。
+struct AppShortcutRegistry<'a>(&'a AppHandle);
+
+impl settings::ShortcutRegistry for AppShortcutRegistry<'_> {
+    fn register(&self, shortcut: Shortcut) -> Result<(), String> {
+        self.0
+            .global_shortcut()
+            .register(shortcut)
+            .map_err(|error| error.to_string())
+    }
+
+    fn unregister(&self, shortcut: Shortcut) -> Result<(), String> {
+        self.0
+            .global_shortcut()
+            .unregister(shortcut)
+            .map_err(|error| error.to_string())
+    }
+}
+
+/// `settings.json` から端末の設定を読む。読めない値は初期値にする（AC-14-16）。
+fn load_settings(app: &AppHandle) -> settings::DesktopSettings {
+    let stored = app
+        .store(SETTINGS_FILE)
+        .ok()
+        .and_then(|store| store.get(settings::STORE_KEY));
+    settings::from_stored(stored.as_ref())
+}
+
+/// 端末の設定を `settings.json` に書く。
+fn save_settings(app: &AppHandle, value: &settings::DesktopSettings) -> Result<(), String> {
+    let store = app
+        .store(SETTINGS_FILE)
+        .map_err(|error| error.to_string())?;
+    let json = serde_json::to_value(value).map_err(|error| error.to_string())?;
+    store.set(settings::STORE_KEY, json);
+    store.save().map_err(|error| error.to_string())
+}
+
+/// 端末の設定を返す（AC-14-16、AC-14-19）。
+#[tauri::command]
+fn get_desktop_settings(state: tauri::State<'_, SettingsState>) -> settings::DesktopSettings {
+    state
+        .0
+        .lock()
+        .map(|current| current.clone())
+        .unwrap_or_default()
+}
+
+/// 端末の設定を変える。キーを登録できなければ、前の設定のままにする（AC-14-19）。
+#[tauri::command]
+fn set_desktop_settings(
+    app: AppHandle,
+    state: tauri::State<'_, SettingsState>,
+    settings: settings::DesktopSettings,
+) -> Result<settings::DesktopSettings, String> {
+    settings::validate(&settings).map_err(|error| error.to_string())?;
+    let mut current = state.0.lock().map_err(|error| error.to_string())?;
+    let registry = AppShortcutRegistry(&app);
+    settings::switch_shortcuts(&registry, &current, &settings)
+        .map_err(|error| error.to_string())?;
+    if let Err(reason) = save_settings(&app, &settings) {
+        // 保存できなければ、キーも前に戻す
+        let _ = settings::switch_shortcuts(&registry, &settings, &current);
+        return Err(settings::SettingsError::Save(reason).to_string());
+    }
+    *current = settings.clone();
+    Ok(settings)
+}
+
+/// 押されたキーに合わせて動く（AC-14-3、AC-14-15）。
+fn on_shortcut_pressed(app: &AppHandle, pressed: &Shortcut) {
+    let action = match app.try_state::<SettingsState>() {
+        Some(state) => match state.0.lock() {
+            Ok(current) => settings::shortcut_action(&current, pressed),
+            Err(_) => return,
+        },
+        None => return,
+    };
+    match action {
+        settings::ShortcutAction::Toggle => toggle_main_window(app),
+        // クリップボードを送る動きは T-111 で足す。キーは T-110 で登録しておく（AC-14-19）
+        settings::ShortcutAction::Send | settings::ShortcutAction::Ignore => {}
+    }
 }
 
 /// 窓の表示を画面に知らせる。画面は、隠れているあいだ通信しない（AC-14-13）。
@@ -266,9 +356,10 @@ pub fn run() {
         .plugin(tauri_plugin_positioner::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _shortcut, event| {
+                // キーごとの handler は付けず、ここだけで見分ける（2 回動かないように）
+                .with_handler(|app, shortcut, event| {
                     if event.state == ShortcutState::Pressed {
-                        toggle_main_window(app);
+                        on_shortcut_pressed(app, shortcut);
                     }
                 })
                 .build(),
@@ -279,13 +370,16 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(navigation_guard_plugin())
         .invoke_handler(tauri::generate_handler![
             app_access_token,
             app_login,
             app_reauth,
             autostart_enabled,
-            set_autostart
+            set_autostart,
+            get_desktop_settings,
+            set_desktop_settings
         ])
         .on_window_event(|window, event| match event {
             // 窓の外を押し、ほかのアプリに移ったら隠す（AC-14-2）
@@ -312,14 +406,9 @@ pub fn run() {
             build_tray(app)?;
             // ショートカットキーは、ほかのアプリと取り合えたら失敗する。そのときも、
             // トレイからは開け閉めできるように、起動は止めない（AC-14-3）
-            let _ = app.handle().global_shortcut().on_shortcut(
-                TOGGLE_SHORTCUT,
-                |app, _shortcut, event| {
-                    if event.state == ShortcutState::Pressed {
-                        toggle_main_window(app);
-                    }
-                },
-            );
+            let current = load_settings(app.handle());
+            let _ = settings::register_initial(&AppShortcutRegistry(app.handle()), &current);
+            app.manage(SettingsState(Mutex::new(current)));
             // 起動直後は窓を隠してある。画面にも知らせておく（AC-14-13）
             emit_visibility(app.handle(), false);
             Ok(())

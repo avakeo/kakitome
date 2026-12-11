@@ -190,3 +190,6 @@
 - 2026-12-08（T-80）：ItemCard.tsx の `biome-ignore` に、Biome が「使われていない抑制」の警告を出す（T-71 から）。check は通る
 - 2026-12-09（T-81）：workers.dev で公開するので、design.md 7 章の Rate Limiting のルール（ドメインにかける WAF のルール）を使えない。失敗の数は全体で 1 つなので、他人が失敗を続けると、持ち主も新しい端末でログインできない時間が続く。Worker の Rate Limiting の API（wrangler.jsonc の `ratelimits`）で `/api/auth/*` を IP ごとに絞る作業を足すかを決める
 - 2026-12-09（T-90）：design.md 14 章の CSP は `style-src 'self'` だが、画面は Dots.tsx と ItemCard.tsx でインラインの style 属性（色と `--remaining`）を使っている。CSP 3 では style 属性も `style-src` で止められるため、アプリの窓では色や残り時間の表示が崩れるおそれがある。T-97 で CSP を確かめるときに、nonce か hash を足すか、style 属性を使わない形にする
+- 2026-12-12（T-110）：T-96 までの作りでは、窓を開け閉めするキーで、プラグイン全体の handler とキーごとの handler の両方が動き、窓が開いてすぐ閉じていた。T-110 でキーごとの handler をやめ、全体の handler で設定のキーと見比べる形にしたので、1 回だけ動く。AC-14-3 は T-99 で実機で確かめる
+- 2026-12-12（T-110）：キーの欄を選んだまま、いま登録してある窓のキーを押すと、窓が閉じる（OS のキーが先に動くため）。別のキーに変えるときは困らない
+- 2026-12-12（T-110）：`.claude/worktrees/` に別のセッションの worktree があると、`pnpm run check` の Biome がその中の biome.json を拾って止まる。リポジトリの外の話なので、Biome の対象から外すかは人が決める。また `src/web/desktop-main.tsx` に使われていない `App` の import が T-95 から残っている（警告だけで check は通る）

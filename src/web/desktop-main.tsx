@@ -10,6 +10,7 @@ import {
   desktopVisibility,
 } from "./desktop";
 import { DesktopGate } from "./desktop-gate";
+import { tauriDesktopSettings } from "./desktop-settings";
 import { tauriBridge, tauriClipboard, tauriOpenExternal } from "./desktop-tauri";
 import { Sync } from "./sync";
 
@@ -41,6 +42,7 @@ export function renderDesktop(root: HTMLElement): void {
         imageSrc: createDesktopImageSrc(config),
         visibility: desktopVisibility(bridge),
         autostart: tauriAutostart,
+        desktopSettings: tauriDesktopSettings(),
         clipboard,
         imageClipboard: clipboard,
         onOpenExternal: (url) => void tauriOpenExternal(url),

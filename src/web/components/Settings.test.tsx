@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/pre
 import { describe, expect, it, vi } from "vitest";
 import { MIB } from "../../domain/validation";
 import type { Autostart } from "../autostart";
+import type { DesktopSettings, DesktopSettingsStore } from "../desktop-settings";
 import { formatDateTime } from "../format";
 import { fakeAccount, reauthFirst } from "../test/fake-account";
 import { NOW } from "../test/items";
@@ -9,7 +10,11 @@ import { Settings } from "./Settings";
 
 function show(
   account = fakeAccount(),
-  options: { autostart?: Autostart; onOpenPasskeyInBrowser?: (() => void) | undefined } = {},
+  options: {
+    autostart?: Autostart;
+    onOpenPasskeyInBrowser?: (() => void) | undefined;
+    desktopSettings?: DesktopSettingsStore;
+  } = {},
 ) {
   const onLoggedOut = vi.fn();
   const onEnterModeChange = vi.fn();
@@ -22,6 +27,7 @@ function show(
       onEnterModeChange={onEnterModeChange}
       autostart={options.autostart}
       onOpenPasskeyInBrowser={options.onOpenPasskeyInBrowser}
+      desktopSettings={options.desktopSettings}
     />,
   );
   return { account, onLoggedOut, onEnterModeChange };
@@ -190,5 +196,106 @@ describe("設定の画面：この端末（T-76）", () => {
   it("ブラウザでは、自動起動の設定を出さない", () => {
     show();
     expect(screen.queryByLabelText("PC にログインしたときに自動で起動する")).toBeNull();
+  });
+});
+
+/** Rust の端末の設定の偽物。`fail` を渡すと、保存をその文言で断る。 */
+function fakeDesktopSettings(fail?: string) {
+  let current: DesktopSettings = {
+    sendSlot: 0,
+    toggleShortcut: "CommandOrControl+Shift+K",
+    sendShortcut: "CommandOrControl+Shift+J",
+  };
+  const store = {
+    isMac: true,
+    load: vi.fn(async () => current),
+    save: vi.fn(async (next: DesktopSettings) => {
+      if (fail) throw fail;
+      current = next;
+      return next;
+    }),
+  } satisfies DesktopSettingsStore;
+  return store;
+}
+
+describe("設定の画面：送る先とショートカットキー（T-110）", () => {
+  it("AC-14-16 送る先のスロットを選ぶと、端末の設定に保存し、サーバーには送らない", async () => {
+    const desktopSettings = fakeDesktopSettings();
+    const { account } = show(fakeAccount(), { desktopSettings });
+
+    const select = (await screen.findByLabelText("クリップボードを送る先")) as HTMLSelectElement;
+    await waitFor(() => expect(select.value).toBe("0"));
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
+      "スロット 1",
+      "スロット 2",
+      "スロット 3",
+      "スロット 4",
+      "スロット 5",
+      "スロット 6",
+      "スロット 7",
+    ]);
+
+    fireEvent.change(select, { target: { value: "4" } });
+    await waitFor(() =>
+      expect(desktopSettings.save).toHaveBeenCalledWith({
+        sendSlot: 4,
+        toggleShortcut: "CommandOrControl+Shift+K",
+        sendShortcut: "CommandOrControl+Shift+J",
+      }),
+    );
+    expect(account.putSettings).not.toHaveBeenCalled();
+  });
+
+  it("AC-14-19 キーの欄で押したキーに変えられる。mac では Cmd で表示する", async () => {
+    const desktopSettings = fakeDesktopSettings();
+    show(fakeAccount(), { desktopSettings });
+
+    const toggle = (await screen.findByLabelText("窓を開け閉めするキー")) as HTMLInputElement;
+    await waitFor(() => expect(toggle.value).toBe("Cmd+Shift+K"));
+    const send = screen.getByLabelText("クリップボードを送るキー") as HTMLInputElement;
+    expect(send.value).toBe("Cmd+Shift+J");
+
+    fireEvent.keyDown(toggle, { code: "KeyM", metaKey: true, altKey: true });
+    await waitFor(() =>
+      expect(desktopSettings.save).toHaveBeenCalledWith(
+        expect.objectContaining({ toggleShortcut: "CommandOrControl+Alt+M" }),
+      ),
+    );
+    await waitFor(() => expect(toggle.value).toBe("Cmd+Option+M"));
+  });
+
+  it("AC-14-19 2 つに同じキーは選べない", async () => {
+    const desktopSettings = fakeDesktopSettings();
+    show(fakeAccount(), { desktopSettings });
+
+    const send = (await screen.findByLabelText("クリップボードを送るキー")) as HTMLInputElement;
+    await waitFor(() => expect(send.value).toBe("Cmd+Shift+J"));
+    fireEvent.keyDown(send, { code: "KeyK", metaKey: true, shiftKey: true });
+
+    expect(
+      await screen.findByText("2 つのショートカットキーに、同じキーは選べません"),
+    ).toBeTruthy();
+    expect(desktopSettings.save).not.toHaveBeenCalled();
+    expect(send.value).toBe("Cmd+Shift+J");
+  });
+
+  it("AC-14-19 登録できないキーなら、その旨を出して前のキーのままにする", async () => {
+    const reason =
+      "クリップボードを送るキーを登録できませんでした。ほかのアプリが使っているかもしれません。前のキーのままにします";
+    const desktopSettings = fakeDesktopSettings(reason);
+    show(fakeAccount(), { desktopSettings });
+
+    const send = (await screen.findByLabelText("クリップボードを送るキー")) as HTMLInputElement;
+    await waitFor(() => expect(send.value).toBe("Cmd+Shift+J"));
+    fireEvent.keyDown(send, { code: "KeyV", metaKey: true, shiftKey: true });
+
+    expect(await screen.findByText(reason)).toBeTruthy();
+    expect(send.value).toBe("Cmd+Shift+J");
+  });
+
+  it("ブラウザでは、送る先とショートカットキーの設定を出さない", () => {
+    show();
+    expect(screen.queryByLabelText("クリップボードを送る先")).toBeNull();
+    expect(screen.queryByLabelText("窓を開け閉めするキー")).toBeNull();
   });
 });
