@@ -6,6 +6,7 @@ import {
   writeText as writeTextToClipboard,
 } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import type { ClipboardSendDeps } from "./clipboard-send";
 import type { DesktopBridge } from "./desktop";
 
 /** Rust が窓の表示と非表示を知らせるイベント（T-96 で送る）。 */
@@ -67,6 +68,22 @@ const OPENABLE = /^(https?:|mailto:)/i;
 export function isOpenableUrl(url: string): boolean {
   return OPENABLE.test(url.trim());
 }
+
+/** Rust がクリップボードを送るよう知らせるイベント（lib.rs と合わせる）。 */
+export const SEND_CLIPBOARD_EVENT = "kakitome://send-clipboard";
+
+/**
+ * 送るキーかトレイのメニューが押されたら呼ぶ（AC-14-15）。窓が隠れていても受け取る。
+ * 中身は Rust から 1 回だけ受け取り、結果を返すと Rust が通知する（AC-14-18）。
+ */
+export function onSendClipboard(listener: () => void): void {
+  void listen(SEND_CLIPBOARD_EVENT, () => listener());
+}
+
+export const tauriClipboardSend: Pick<ClipboardSendDeps, "take" | "finish"> = {
+  take: () => invoke<ArrayBuffer>("take_clipboard_for_send"),
+  finish: (outcome) => invoke<void>("finish_clipboard_send", { outcome }),
+};
 
 /** 外のリンクを、システムのブラウザで開く（AC-14-11）。 */
 export async function tauriOpenExternal(url: string): Promise<void> {

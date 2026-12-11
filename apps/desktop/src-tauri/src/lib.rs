@@ -1,15 +1,18 @@
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
+use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_positioner::{Position, WindowExt as PositionerWindowExt};
 use tauri_plugin_store::StoreExt;
 
 pub mod auth;
+pub mod clipboard_send;
 pub mod settings;
 
 /// アプリがつなぐサーバー（design.md 14 章）。
@@ -25,6 +28,10 @@ const VISIBILITY_EVENT: &str = "kakitome://visibility";
 const SETTINGS_FILE: &str = "settings.json";
 /// トレイメニューの「開く／閉じる」の項目 ID。
 const MENU_TOGGLE: &str = "toggle";
+/// トレイメニューの「クリップボードを送る」の項目 ID（AC-14-15）。
+const MENU_SEND: &str = "send";
+/// クリップボードを送るよう画面に知らせるイベント（desktop-tauri.ts と合わせる）。
+const SEND_CLIPBOARD_EVENT: &str = "kakitome://send-clipboard";
 /// トレイメニューの「終了」の項目 ID。
 const MENU_QUIT: &str = "quit";
 /// ログインの待ち受けの上限（5 分。design.md 14 章）。
@@ -219,9 +226,70 @@ fn on_shortcut_pressed(app: &AppHandle, pressed: &Shortcut) {
     };
     match action {
         settings::ShortcutAction::Toggle => toggle_main_window(app),
-        // クリップボードを送る動きは T-111 で足す。キーは T-110 で登録しておく（AC-14-19）
-        settings::ShortcutAction::Send | settings::ShortcutAction::Ignore => {}
+        settings::ShortcutAction::Send => request_clipboard_send(app),
+        settings::ShortcutAction::Ignore => {}
     }
+}
+
+/// クリップボードを送る操作を受け付け、隠れたままの画面に知らせる。窓は開かない（AC-14-15）。
+/// 送っている途中なら、続けて押しても受け付けない。
+fn request_clipboard_send(app: &AppHandle) {
+    let Some(gate) = app.try_state::<clipboard_send::SendGate>() else {
+        return;
+    };
+    if gate.request(Instant::now()) {
+        let _ = app.emit_to(MAIN_WINDOW, SEND_CLIPBOARD_EVENT, ());
+    }
+}
+
+/// 送る操作のあと 1 回だけ、クリップボードの中身と送る先のスロットを画面に渡す（AC-14-16、AC-14-17）。
+/// 画面にはクリップボードを読む権限を渡さず、ここでだけ読む。
+#[tauri::command]
+fn take_clipboard_for_send(
+    app: AppHandle,
+    gate: tauri::State<'_, clipboard_send::SendGate>,
+    state: tauri::State<'_, SettingsState>,
+) -> Result<tauri::ipc::Response, String> {
+    if !gate.take(Instant::now()) {
+        return Err("送る操作がされていません".to_string());
+    }
+    let slot = state
+        .0
+        .lock()
+        .map(|current| current.send_slot)
+        .unwrap_or_default();
+    let clipboard = app.clipboard();
+    let text = clipboard.read_text().ok();
+    let image = if text.as_deref().is_some_and(|text| !text.is_empty()) {
+        None
+    } else {
+        clipboard
+            .read_image()
+            .ok()
+            .map(|image| (image.width(), image.height(), image.rgba().to_vec()))
+    };
+    let content = clipboard_send::pick_content(text, image);
+    Ok(tauri::ipc::Response::new(clipboard_send::encode(
+        &content, slot,
+    )))
+}
+
+/// 送った結果を受け取り、通知で知らせる。通知の文は結果から決め、中身は出さない（AC-14-18）。
+#[tauri::command]
+fn finish_clipboard_send(
+    app: AppHandle,
+    gate: tauri::State<'_, clipboard_send::SendGate>,
+    outcome: clipboard_send::SendOutcome,
+) -> Result<(), String> {
+    if !gate.finish() {
+        return Err("送る操作がされていません".to_string());
+    }
+    app.notification()
+        .builder()
+        .title("kakitome")
+        .body(clipboard_send::notification_text(&outcome))
+        .show()
+        .map_err(|error| error.to_string())
 }
 
 /// 窓の表示を画面に知らせる。画面は、隠れているあいだ通信しない（AC-14-13）。
@@ -271,6 +339,7 @@ fn toggle_main_window(app: &AppHandle) {
 #[derive(Debug, PartialEq, Eq)]
 enum TrayMenuAction {
     Toggle,
+    Send,
     Quit,
     Ignore,
 }
@@ -278,6 +347,7 @@ enum TrayMenuAction {
 fn tray_menu_action(id: &str) -> TrayMenuAction {
     match id {
         MENU_TOGGLE => TrayMenuAction::Toggle,
+        MENU_SEND => TrayMenuAction::Send,
         MENU_QUIT => TrayMenuAction::Quit,
         _ => TrayMenuAction::Ignore,
     }
@@ -318,8 +388,9 @@ fn build_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         true,
         None::<&str>,
     )?;
+    let send_item = MenuItem::with_id(app, MENU_SEND, "クリップボードを送る", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, MENU_QUIT, "終了", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&toggle_item, &quit_item])?;
+    let menu = Menu::with_items(app, &[&toggle_item, &send_item, &quit_item])?;
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
@@ -327,6 +398,7 @@ fn build_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match tray_menu_action(event.id().as_ref()) {
             TrayMenuAction::Toggle => toggle_main_window(app),
+            TrayMenuAction::Send => request_clipboard_send(app),
             TrayMenuAction::Quit => app.exit(0),
             TrayMenuAction::Ignore => {}
         })
@@ -371,6 +443,7 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_store::Builder::new().build())
+        .plugin(tauri_plugin_notification::init())
         .plugin(navigation_guard_plugin())
         .invoke_handler(tauri::generate_handler![
             app_access_token,
@@ -379,7 +452,9 @@ pub fn run() {
             autostart_enabled,
             set_autostart,
             get_desktop_settings,
-            set_desktop_settings
+            set_desktop_settings,
+            take_clipboard_for_send,
+            finish_clipboard_send
         ])
         .on_window_event(|window, event| match event {
             // 窓の外を押し、ほかのアプリに移ったら隠す（AC-14-2）
@@ -409,6 +484,7 @@ pub fn run() {
             let current = load_settings(app.handle());
             let _ = settings::register_initial(&AppShortcutRegistry(app.handle()), &current);
             app.manage(SettingsState(Mutex::new(current)));
+            app.manage(clipboard_send::SendGate::default());
             // 起動直後は窓を隠してある。画面にも知らせておく（AC-14-13）
             emit_visibility(app.handle(), false);
             Ok(())
@@ -420,7 +496,8 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{
-        is_app_url, start_login, tray_menu_action, TrayMenuAction, MENU_QUIT, MENU_TOGGLE,
+        is_app_url, start_login, tray_menu_action, TrayMenuAction, MENU_QUIT, MENU_SEND,
+        MENU_TOGGLE,
     };
     use crate::auth::{
         ApiError, AppAuth, ExchangeOutcome, MemoryTokenStore, TokenApi, TokenStore, Tokens,
@@ -490,6 +567,7 @@ mod tests {
     #[test]
     fn tray_menu_ids_map_to_actions() {
         assert_eq!(tray_menu_action(MENU_TOGGLE), TrayMenuAction::Toggle);
+        assert_eq!(tray_menu_action(MENU_SEND), TrayMenuAction::Send);
         assert_eq!(tray_menu_action(MENU_QUIT), TrayMenuAction::Quit);
         assert_eq!(tray_menu_action("unknown"), TrayMenuAction::Ignore);
     }
