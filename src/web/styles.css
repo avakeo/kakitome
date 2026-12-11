@@ -316,6 +316,40 @@ button.link {
   gap: 0.5rem;
 }
 
+.stages {
+  margin: 0;
+  padding-left: 1.5rem;
+}
+
+.stages li.done {
+  opacity: 0.6;
+}
+
+.stages li[aria-current="step"] {
+  font-weight: bold;
+}
+
+.update-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  padding: 0.5rem 1rem;
+  background: #fff4d6;
+}
+
+.update-notice p {
+  margin: 0;
+}
+
+.qr {
+  margin: 0;
+}
+
+.qr svg {
+  display: block;
+}
+
 .login-modes {
   display: flex;
   flex-wrap: wrap;

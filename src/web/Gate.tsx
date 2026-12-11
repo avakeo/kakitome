@@ -4,7 +4,12 @@ import { type Auth, browserAuth } from "./auth";
 import { Login } from "./components/Login";
 import { RecoveryCodes } from "./components/RecoveryCodes";
 
-type Props = { auth?: Auth; app?: AppProps };
+type Props = {
+  auth?: Auth;
+  app?: AppProps;
+  /** デスクトップアプリが公開のあとで渡した設定トークン（AC-15-6）。 */
+  setupToken?: string | null;
+};
 
 type Screen =
   | { name: "checking" }
@@ -14,7 +19,7 @@ type Screen =
   | { name: "app" };
 
 /** ログインしているかを確かめ、ログイン画面かメモの画面を出す（AC-8-1）。 */
-export function Gate({ auth = browserAuth, app = {} }: Props) {
+export function Gate({ auth = browserAuth, app = {}, setupToken = null }: Props) {
   const [screen, setScreen] = useState<Screen>({ name: "checking" });
 
   const check = useCallback(async () => {
@@ -48,6 +53,7 @@ export function Gate({ auth = browserAuth, app = {} }: Props) {
       return (
         <Login
           auth={auth}
+          setupToken={setupToken}
           onLoggedIn={() => setScreen({ name: "app" })}
           onRegistered={(codes) => setScreen({ name: "codes", codes })}
         />

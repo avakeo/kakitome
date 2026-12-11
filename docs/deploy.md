@@ -1,6 +1,8 @@
 # 公開の手順（T-81）
 
-kakitome を Cloudflare の workers.dev に公開する手順。アカウントと秘密の値は人だけが扱う。
+kakitome を Cloudflare の workers.dev に、コマンドで手で公開する手順。アカウントと秘密の値は人だけが扱う。
+
+デスクトップアプリを使う人は、この手順の代わりに、アプリを開いて「Cloudflare に公開する」を押せばよい（design.md 15 章、T-100〜T-109 で作る）。アプリから公開したサーバーは、版が合わなくなったらアプリの「サーバーを更新する」で更新する（T-108）。ここに書いた手順は、`kakitome.avakeo.workers.dev` のように、リポジトリから手で公開するときに使う。
 各手順の「する人」が「Claude」のものは、人が値を伝えれば Claude が行う。
 
 ## 公開するアドレス
@@ -86,11 +88,22 @@ pnpm run deploy
 
 ## workers.dev にしたことで変わること
 
-design.md 7 章では、ログインの API（`/api/auth/*`）に Cloudflare の Rate Limiting のルールをかけると決めていた。このルールは自分のドメインにしかかけられないので、workers.dev では使えない。
+design.md 7 章では、はじめ、ログインの API（`/api/auth/*`）に Cloudflare の Rate Limiting のルールをかけると決めていた。このルールは自分のドメインにしかかけられないので、workers.dev では使えない。
 
 - Durable Object の中の締め出し（5 回続けて失敗したら 15 分。AC-8-12）は、今までどおり働く
 - 失敗の数は全体で 1 つなので、他人が失敗を続けると、持ち主も新しい端末でログインできない時間が続く。ログイン済みの端末は使える
-- Worker の Rate Limiting の API（`ratelimits` の binding）なら workers.dev でも使える。足すかどうかは docs/tasks.md の「気づいたこと」に書いた
+- 代わりに、Worker の Rate Limiting の API（wrangler.jsonc の `ratelimits` の `AUTH_LIMITER`）で、`/api/auth/*` を IP ごとに 1 分 10 回までにしている。Cloudflare のダッシュボードでの設定は要らない
+- 1 つの IP からでも 5 回は失敗できるので、上の締め出しを他人に使われることは、これでは防げない
+
+## 新しい版にする（する人: 人）
+
+デスクトップアプリが「`pnpm run deploy` を動かして更新してください」と出したときも、この手順で更新する。設定トークンは入れ直さない。メモと画像、登録したパスキーは残る。
+
+```bash
+git pull
+pnpm install
+pnpm run deploy
+```
 
 ## うまくいかないとき
 

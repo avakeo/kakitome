@@ -45,6 +45,14 @@ export type AppProps = {
   onOpenExternal?: ((url: string) => void) | undefined;
   /** デスクトップでは、パスキーの設定をこの URL（Web 版のトップ）で開く（AC-14-4）。 */
   settingsUrl?: string | undefined;
+  /** デスクトップだけ。つないでいるサーバーと、変えるボタン（AC-15-12）。 */
+  server?:
+    | {
+        address: string;
+        onChange: () => void;
+        qr?: (() => import("preact").ComponentChildren) | undefined;
+      }
+    | undefined;
 };
 
 /** このブラウザが PNG の画像をクリップボードに入れられるなら、その方法を返す。 */
@@ -78,6 +86,7 @@ export function App({
   autostart,
   onOpenExternal,
   settingsUrl,
+  server,
 }: AppProps) {
   const [view, setView] = useState<"board" | "settings">("board");
   const [imageClipboard] = useState(() =>
@@ -286,6 +295,7 @@ export function App({
         onOpenPasskeyInBrowser={
           onOpenExternal && settingsUrl ? () => onOpenExternal(settingsUrl) : undefined
         }
+        server={server}
       />
     );
   }

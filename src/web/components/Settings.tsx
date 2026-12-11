@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { LIFETIME_CHOICES, type Lifetime } from "../../domain/lifetime";
 import {
@@ -27,6 +28,10 @@ type Props = {
   autostart?: Autostart | undefined;
   /** デスクトップだけ。パスキーの追加と削除は、ブラウザで設定を開いて行う（AC-14-4）。 */
   onOpenPasskeyInBrowser?: (() => void) | undefined;
+  /** デスクトップだけ。つないでいるサーバーと、変えるボタン（AC-15-12）。 */
+  server?:
+    | { address: string; onChange: () => void; qr?: (() => ComponentChildren) | undefined }
+    | undefined;
 };
 
 const LIFETIMES = LIFETIME_CHOICES;
@@ -52,6 +57,7 @@ export function Settings({
   onEnterModeChange,
   autostart,
   onOpenPasskeyInBrowser,
+  server,
 }: Props) {
   const [textKb, setTextKb] = useState("");
   const [imageMb, setImageMb] = useState("");
@@ -62,6 +68,7 @@ export function Settings({
   const [message, setMessage] = useState<string | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [autostartOn, setAutostartOn] = useState<boolean | null>(null);
+  const [showQr, setShowQr] = useState(false);
 
   const loadPasskeys = async () => {
     const result = await account.listPasskeys();
@@ -233,6 +240,25 @@ export function Settings({
           </label>
         ) : null}
       </section>
+
+      {server ? (
+        <section>
+          <h2>サーバー</h2>
+          <p>{server.address}</p>
+          {server.qr ? (
+            showQr ? (
+              server.qr()
+            ) : (
+              <button type="button" onClick={() => setShowQr(true)}>
+                スマホで使う
+              </button>
+            )
+          ) : null}
+          <button type="button" onClick={server.onChange}>
+            つなぐサーバーを変える
+          </button>
+        </section>
+      ) : null}
 
       <section>
         <h2>パスキー</h2>

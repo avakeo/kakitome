@@ -31,3 +31,21 @@ describe("Markdown の部品の読み込み（T-71）", () => {
     expect(offenders).toEqual([]);
   });
 });
+
+describe("QR コードの部品の読み込み（T-106）", () => {
+  it("AC-15-11、AC-10-1 uqr は qr.ts だけが読み、qr.ts は import() でだけ読む", () => {
+    const offenders: string[] = [];
+    for (const path of sourceFiles(webDir)) {
+      const name = relative(webDir, path);
+      const code = readFileSync(path, "utf8");
+      for (const match of code.matchAll(/^\s*import\s[^;]*?from\s+"([^"]+)"/gm)) {
+        const spec = match[1] ?? "";
+        const typeOnly = /^\s*import\s+type\b/.test(match[0]);
+        if ((spec === "uqr" && name !== "qr.ts") || (/(^|\/)qr$/.test(spec) && !typeOnly)) {
+          offenders.push(`${name}: ${spec}`);
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+});

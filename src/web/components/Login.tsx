@@ -3,14 +3,18 @@ import type { Auth, AuthResult } from "../auth";
 
 type Props = {
   auth: Auth;
+  /** あれば、最初の登録の画面に入れておく（AC-15-6）。 */
+  setupToken?: string | null;
   onLoggedIn: () => void;
   onRegistered: (recoveryCodes: string[]) => void;
 };
 
 /** ログイン画面。パスキー、回復コード、最初の登録（AC-8-1、AC-8-6、AC-8-9）。 */
-export function Login({ auth, onLoggedIn, onRegistered }: Props) {
-  const [mode, setMode] = useState<"passkey" | "recovery" | "setup">("passkey");
-  const [value, setValue] = useState("");
+export function Login({ auth, setupToken = null, onLoggedIn, onRegistered }: Props) {
+  const [mode, setMode] = useState<"passkey" | "recovery" | "setup">(
+    setupToken ? "setup" : "passkey",
+  );
+  const [value, setValue] = useState(setupToken ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 

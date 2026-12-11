@@ -11,7 +11,7 @@ mod tests;
 
 pub use api::{ApiError, ExchangeOutcome, HttpTokenApi, TokenApi, Tokens};
 pub use callback::{LoginCallback, LoginSession};
-pub use pkce::{authorize_url, new_pkce_verifier, new_state, pkce_challenge};
+pub use pkce::{authorize_url, new_pkce_verifier, new_state, pkce_challenge, random_urlsafe};
 pub use store::{KeyringTokenStore, MemoryTokenStore, TokenStore};
 
 use std::fmt;

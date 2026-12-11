@@ -236,7 +236,7 @@ RFC 9457（Problem Details）の JSON にする。`type` で原因を分け、�
 - パスキーのログイン、回復コードのログイン、設定トークンの失敗を合わせて数える
 - 確かめる前に、上限未満のときだけ回数を 1 つ増やす。増やせなければ確かめずに 429 にする（同時に送られても 5 回を超えて試せない。AC-8-12）。Durable Object は 1 件ずつ処理するので、この順番がそのまま守られる
 - 5 回目の失敗から 15 分は締め出す。成功したら 0 に戻す
-- Cloudflare の Rate Limiting のルール（無料で 1 つ）を `/api/auth/*` にかけ、Durable Object に届く前にも絞る
+- Workers の Rate Limiting（wrangler.jsonc の `ratelimits` の `AUTH_LIMITER`）で、`/api/auth/*` を IP ごとに 1 分 10 回までにし、Durable Object に届く前にも絞る。workers.dev ではドメインの WAF のルールを使えないため、Worker の中で絞る。超えたら 429 と `Retry-After: 60` を返す
 - 失敗の数は全体で 1 つなので、他人が 5 回失敗すると、持ち主も 15 分は新しくログインできない。ログイン済みの端末は使えるので、AC-8-12 のとおり全体で数え、Rate Limiting で絞る（M3 のセキュリティレビューで決めた）
 
 ---
@@ -278,7 +278,7 @@ RFC 9457（Problem Details）の JSON にする。`type` で原因を分け、�
 |---|---|---|
 | ログインせずに API、WebSocket、画像を使う | すべてのリクエストでセッションを確かめる。R2 は公開しない | AC-8-1〜8-3 |
 | パスキーの応答の使い回し、別のサイトで作った署名 | チャレンジは 1 回だけ、5 分。オリジンと RP ID を検証する | AC-8-5 |
-| 回復コードや設定トークンの総当たり | 確かめる前に失敗の回数を増やし、5 回で 15 分締め出す。Rate Limiting のルールでも絞る | AC-8-12 |
+| 回復コードや設定トークンの総当たり | 確かめる前に失敗の回数を増やし、5 回で 15 分締め出す。Workers の Rate Limiting で、IP ごとにも絞る | AC-8-12 |
 | 盗んだセッションで、持ち主のほかの端末を締め出す・パスキーを差し替える | パスキーの追加と削除、回復コードの作り直し、ほかの端末の無効化には、5 分以内の確かめ直しが要る | AC-8-8、8-13、13-3 |
 | スマホをなくす | ほかの端末から、そのスマホのセッションを無効にできる。WebSocket もすぐに切れる | AC-13-2 |
 | 別のサイトから書き込みの API を呼ぶ（CSRF） | `SameSite=Strict` の Cookie と、Origin ヘッダーの確認 | AC-8-2 |
@@ -416,6 +416,20 @@ docs/
   - PKCE があれば、同じ PC のほかのアプリが戻り先の認可コードを盗み見ても、トークンに換えられない
 - **代わりに受け入れること**：アクセストークンを確かめるたびに Durable Object を読む。Cookie のセッションと同じ数なので、無料枠に収まる
 
+### ADR-10. アプリからの公開は、アプリに入れた wrangler で行う
+
+- **決定**：デスクトップアプリに Node の実行ファイルと wrangler を入れ、アプリが `wrangler login` から `wrangler deploy` までを順に動かす。ログインは wrangler の OAuth（Cloudflare 自身のクライアント）を使う（2026-12-11 に決定）
+- **理由**：
+  - 使う人は Cloudflare にログインするだけで済み、Node や wrangler を入れなくてよい
+  - Cloudflare の公開の OAuth クライアントを自分で作るには、配る側のドメインで DNS の確認が要り、ドメインの費用がかかる。wrangler のクライアントなら要らない
+  - 手で公開するとき（`pnpm run deploy`）と同じ道具なので、Durable Object の移行や画面のファイルのアップロードを自分で書かなくてよい
+- **ほかの案**：
+  - 「Deploy to Cloudflare」ボタン：R2 と Durable Object を自動で作り、Workers Builds までつなぐ。ただし GitHub か GitLab のアカウントと、公開したリポジトリが要る。秘密の値を設定ページで入れられるかは、公式ドキュメントに書かれていない。`env.production` を使えるかも書かれていない
+  - 自作の OAuth クライアントで Cloudflare の API を呼ぶ：アプリは軽くなるが、上のドメインの費用がかかる。`127.0.0.1` への戻り先を使えるか、R2 や Workers のスコープがあるかも、公式ドキュメントに書かれていない
+  - 使う人が API トークンを作って貼る：ログインだけでは終わらない
+  - Workers Builds だけ：自分の公開は楽になるが、ほかの人が立てる仕組みにはならない
+- **代わりに受け入れること**：配るファイルが Node と wrangler の分（展開して約 400MB）大きくなる。wrangler の版はアプリの版に合わせて固定し、Worker を更新するときもアプリから行う
+
 ---
 
 ## 14. デスクトップアプリ（Tauri。次の版）
@@ -507,6 +521,8 @@ ADR-8、ADR-9 で決めた形。受け入れ条件は spec.md の F14。ここ�
 
 - アプリのコードは `apps/desktop/` に置く（Tauri の設定と Rust の部分）。画面は src/web を使い、`vite build --mode desktop` でデスクトップ用の設定（API の宛先、Bearer、blob: の画像）にする
 - GitHub Actions で、タグを打ったら mac（Apple Silicon と Intel）と Windows の版をビルドし、GitHub Releases に置く。署名（Apple、Microsoft）はしない。更新の署名だけはする
+- リリースは `.github/workflows/release.yml`。下書きのリリースを作り、3 つのビルドがそこに置き、最後に下書きをやめる。tauri-action が更新の `latest.json` を置き、アプリは `https://github.com/avakeo/kakitome/releases/latest/download/latest.json` を見る
+- 更新の公開鍵は `tauri.conf.json` に置く（公開してよい値）。秘密鍵は GitHub の secrets にだけ置く。公開鍵がない開発のビルドでは、更新の部品を入れない。タグとアプリの版が合わないときと、公開鍵がないときは、`scripts/check-release.ts` がビルドの前に止める
 - Rust のテストは `cargo test` で動かし、CI に足す
 
 ### テストの方針
@@ -517,3 +533,105 @@ ADR-8、ADR-9 で決めた形。受け入れ条件は spec.md の F14。ここ�
 | 画面 | Vitest | デスクトップ用の設定での API の呼び方、窓の表示と非表示での接続の切り替え、外のリンクの開き方 |
 | Rust | cargo test | 待ち受けの戻り先の解析と `state` の確認、PKCE の値、トークンの保管（鍵の保管場所は差し替えて確かめる） |
 | 手 | mac と Windows の実機 | トレイ、窓、ショートカットキー、クリップボード、自動起動、更新 |
+
+---
+
+## 15. アプリからの公開（次の版）
+
+ADR-10 で決めた形。受け入れ条件は spec.md の F15。wrangler の動き（スコープ、サブドメインの取り方、秘密の値の入れ方）は、T-100 で本物のアカウントを使って確かめ、違えばここを直す。
+
+### 構成
+
+```
+ デスクトップアプリ（Tauri 2）
+ ├─ 画面: 公開の画面（段階の表示、止まったときの案内、QR コード）
+ └─ Rust の部分: 公開の手順を順に動かす（setup モジュール）
+      │  子のプロセスとして動かす
+      ▼
+    アプリに入れた Node + wrangler
+      │  WRANGLER の設定の置き場所は、アプリ専用の一時フォルダーにする
+      ▼
+    Cloudflare（その人のアカウント）
+      R2 のバケット、Worker と Durable Object、秘密の値 SETUP_TOKEN
+```
+
+アプリに入れるもの:
+
+| もの | 中身 |
+|---|---|
+| Node | wrangler を動かす実行ファイル。ビルドに使った Node をそのまま入れる（約 130MB）。OS と CPU ごとにビルドする |
+| wrangler | package.json と同じ版。`node_modules` ごと入れる（約 270MB）。wrangler は起動のときに workerd を読むので、公開にしか使わなくても外せない |
+| Worker のビルド | `pnpm run build:selfhost`（`CLOUDFLARE_ENV=selfhost vite build`）で作った Worker と画面のファイル、ビルドが書き出す wrangler の設定。アプリの版と同じコミットから作る |
+
+### 公開の手順
+
+アプリの Rust が、次の順に動かす。各段階は、終わっていれば飛ばす（AC-15-8）。
+
+| 段階 | すること | 終わっているかの見分け方 |
+|---|---|---|
+| 1. ログイン | `wrangler login --scopes account:read user:read workers:write workers_scripts:write offline_access` を動かす。ブラウザが開き、許可すると wrangler が `localhost:8976` で受け取る | `wrangler whoami` が通る |
+| 2. アカウント | `wrangler whoami --json` でアカウントの一覧を取る。2 つ以上なら画面で選ばせる（AC-15-3） | 選んだアカウントの ID を覚えている |
+| 3. サブドメイン | `wrangler auth token` のトークンで `GET /accounts/<ID>/workers/subdomain` を呼ぶ。ないときは止まる（AC-15-8） | 取れたサブドメインを覚えている |
+| 4. 同じ名前の確認 | `GET /accounts/<ID>/workers/scripts/kakitome` が 404 でなければ止まる（AC-15-7） | 自分がこの手順で公開した Worker なら、覚えている印で見分けて続ける |
+| 5. バケット | `wrangler r2 bucket create kakitome-images`。R2 が有効でないエラーなら止まる（AC-15-8）。すでにあれば、そのまま使う | `wrangler r2 bucket info kakitome-images` が通る |
+| 6. 設定トークン | 32 バイトの乱数を Base64url で作る。アプリ専用の一時フォルダーに、持ち主だけが読める JSON の秘密の値のファイルとして書く | 段階 7 が終わるまでメモリに持つ |
+| 7. 公開 | `wrangler deploy --config <Worker のビルド>/wrangler.json --name kakitome --var RP_ID:<アドレスのホスト> --var ORIGINS:https://<アドレスのホスト> --secrets-file <段階 6 のファイル>`。終わったら秘密の値のファイルを消す | `GET https://<アドレス>/api/health` が 200 |
+| 8. 最初の登録 | システムのブラウザで `https://<アドレス>/#setup-token=<トークン>` を開く（AC-15-6）。トークンをメモリから消す | 次の段階へ |
+| 9. 後片付け | `wrangler logout` を動かし、一時フォルダーを消す。失敗で止まったときも行う（AC-15-9） | なし |
+
+- サブドメインはアカウントごとに決まり、アドレスは `kakitome.<サブドメイン>.workers.dev` になる（AC-15-4）
+- 段階 1〜8 のどこかで止まったら、段階 9 を行ってから止まった理由を出す。「続ける」を押すと段階 1 からやり直すが、作り終えたものは飛ばす。ログインはやり直しになる
+- 同じ名前の Worker を上書きしないので、手で公開した `kakitome.avakeo.workers.dev` をアプリが壊すことはない
+- 終わったら、アドレスをアプリの設定ファイルに保存する。設定トークンとログインの情報は保存しない
+
+### 設定トークンの渡し方
+
+- 最初の登録の画面は、アドレスの `#setup-token=` を読んで入力欄に入れ、すぐに `history.replaceState` でアドレスから消す。`#` より後ろはサーバーに送られないので、Worker のログにも残らない
+- トークンは 1 回使うと無効になる（AC-8-6）。ブラウザの履歴に残っても、登録が終わったあとは使えない
+- 公開のあと持ち主が登録しないまま放っておくと、トークンを知る人だけが登録できる状態が続く。トークンを知るのは、そのときのアプリとブラウザだけ
+
+### Worker の設定を、配る形にする
+
+- 今の `env.production` は `avakeo` のアドレスを書いているので、手で公開するときだけ使う
+- 配る形の設定は `env.selfhost` に分け、`RP_ID` と `ORIGINS` を書かない。アプリが `--var` で渡す。`scripts/check-deploy-config.ts` は、`env.selfhost` に `RP_ID` と `ORIGINS` がないことを確かめる
+- `vars` を書かない Worker は、`RP_ID` が空になる。空なら、Worker はすべてのリクエストに 503 を返す（つなぎ間違いに気づけるように）
+
+### アプリがつなぐサーバーを、あとから決める
+
+今のアプリは、つなぐ先を `kakitome.avakeo.workers.dev` に固定している（Rust の `API_BASE`、画面の `DESKTOP_API_BASE`、CSP）。これを、アプリの設定ファイルに置いたアドレスに変える。
+
+- Rust の部分が設定ファイル（アプリのデータのフォルダーの `server.json`）を読み、画面には起動のときに IPC で渡す
+- CSP の `connect-src` は `https://*.workers.dev wss://*.workers.dev` にする。CSP の書き方では、アカウントのサブドメインの部分を固定できないため。画面が呼ぶ宛先は、Rust から渡したアドレスだけにする
+- 入れられるアドレスは `https://<名前>.<サブドメイン>.workers.dev` の形だけ（AC-15-10）。ほかのドメインは扱わない（要件）
+- つなぐ先を変えると、鍵の保管場所のトークンも消す（AC-15-12）
+
+### スマホへのつなぎ込み
+
+- 公開のあとと設定の画面で、`https://<アドレス>/` の QR コードを出す（AC-15-11）
+- QR コードは画面（TypeScript）で作り、外のサービスを使わない。最初に読み込む JavaScript に入れないよう、出すときに読み込む（AC-10-1）
+- スマホでは、開いた画面でパスキーでログインし、ホーム画面に追加する。パスキーは Proton Pass などで同期しておく
+
+### 守り方
+
+| 起こりうること | 守り方 |
+|---|---|
+| アプリが使う Cloudflare のログインを盗まれる | スコープを公開に要るものだけにする。wrangler の設定はアプリ専用の一時フォルダーに置き、終わったら `wrangler logout` して消す。PC にふだんの wrangler のログインがあっても、それは使わず、消しもしない |
+| 設定トークンが漏れる | 画面とログに出さない。秘密の値のファイルは持ち主だけが読めるようにし、公開のあとすぐ消す。ブラウザにはアドレスの `#` より後ろで渡す |
+| 手で公開した Worker や、ほかの用途の同じ名前の Worker を上書きする | 同じ名前の Worker があれば止まる（AC-15-7） |
+| アプリに入れた Node や wrangler を差し替えられる | アプリごと署名を確かめて更新する（AC-14-14）。アプリのフォルダーを書き換えられる PC では、もともと守れない |
+| 違うサーバーにつながせる | 入れられるのは workers.dev のアドレスだけ。`/api/health` が kakitome の応答を返すかを確かめる。パスキーは RP ID に結び付くので、偽のサーバーでは持ち主のパスキーが使えない |
+
+### Worker の更新
+
+- アプリの新しい版で API が変わったときは、Worker も同じ版にする必要がある。アプリは `/api/health` が返す版を見て、合わなければ「サーバーを更新する」を出す
+- 更新も公開と同じ手順で、ログインからやり直す。段階 4 は、前に自分が公開した Worker なので止まらない。設定トークンは入れ直さない（`--secrets-file` を渡さないと、前の秘密の値が残る）
+- 手で公開したサーバーにつないでいる人には、「`pnpm run deploy` で更新する」と出す
+
+### テストの方針
+
+| 種類 | 道具 | 対象 |
+|---|---|---|
+| Rust | cargo test | 手順の順番と飛ばし方、止まったときの後片付け、アドレスの形の確認。wrangler は、決まった出力を返す偽のスクリプトに差し替える |
+| 画面 | Vitest | 最初の画面、段階の表示、止まったときの案内、QR コード、つなぐ先の変更 |
+| Worker | Vitest + @cloudflare/vitest-pool-workers | `RP_ID` が空のときの 503、`/api/health` の版 |
+| 手 | 新しく作った Cloudflare のアカウント | 公開から最初の登録、スマホで QR コードを読んでログイン |

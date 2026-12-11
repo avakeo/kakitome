@@ -85,6 +85,15 @@ describe("ログインの画面（T-72）", () => {
     expect(screen.queryByText("CODE-0000-AAAA")).toBeNull();
   });
 
+  it("AC-15-6 アプリから設定トークンを渡されたら、最初の登録の画面に入れておき、入れずに登録できる", async () => {
+    const { sync } = fakeSync();
+    const auth = fakeAuth();
+    render(<Gate auth={auth} app={{ sync, api: fakeApi() }} setupToken={"t".repeat(43)} />);
+    fireEvent.click(await screen.findByRole("button", { name: "パスキーを登録" }));
+    expect(await screen.findByRole("list", { name: "回復コード" })).toBeTruthy();
+    expect(auth.setup).toHaveBeenCalledWith("t".repeat(43));
+  });
+
   it("使っている途中でログインが切れたら、ログイン画面に戻す", async () => {
     const { sync } = fakeSync();
     const auth = fakeAuth({ session: vi.fn(async () => "in" as const) });

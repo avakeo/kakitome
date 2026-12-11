@@ -9,7 +9,11 @@ import { Settings } from "./Settings";
 
 function show(
   account = fakeAccount(),
-  options: { autostart?: Autostart; onOpenPasskeyInBrowser?: (() => void) | undefined } = {},
+  options: {
+    autostart?: Autostart;
+    onOpenPasskeyInBrowser?: (() => void) | undefined;
+    server?: { address: string; onChange: () => void; qr?: () => preact.ComponentChildren };
+  } = {},
 ) {
   const onLoggedOut = vi.fn();
   const onEnterModeChange = vi.fn();
@@ -22,6 +26,7 @@ function show(
       onEnterModeChange={onEnterModeChange}
       autostart={options.autostart}
       onOpenPasskeyInBrowser={options.onOpenPasskeyInBrowser}
+      server={options.server}
     />,
   );
   return { account, onLoggedOut, onEnterModeChange };
@@ -190,5 +195,34 @@ describe("設定の画面：この端末（T-76）", () => {
   it("ブラウザでは、自動起動の設定を出さない", () => {
     show();
     expect(screen.queryByLabelText("PC にログインしたときに自動で起動する")).toBeNull();
+  });
+});
+
+describe("設定の画面：つなぐサーバー（T-103）", () => {
+  it("AC-15-12 デスクトップでは、つないでいるサーバーを出し、変えるボタンを押せる", async () => {
+    const onChange = vi.fn();
+    show(fakeAccount(), { server: { address: "https://kakitome.me.workers.dev", onChange } });
+    expect(await screen.findByText("https://kakitome.me.workers.dev")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "つなぐサーバーを変える" }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("AC-15-11 設定の画面から、スマホ用の QR コードをいつでも出せる", async () => {
+    show(fakeAccount(), {
+      server: {
+        address: "https://kakitome.me.workers.dev",
+        onChange: () => {},
+        qr: () => <p>QR コードの部品</p>,
+      },
+    });
+    expect(screen.queryByText("QR コードの部品")).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "スマホで使う" }));
+    expect(screen.getByText("QR コードの部品")).toBeTruthy();
+  });
+
+  it("ブラウザでは、つなぐサーバーの欄を出さない", async () => {
+    show();
+    await screen.findByRole("heading", { name: "設定" });
+    expect(screen.queryByRole("button", { name: "つなぐサーバーを変える" })).toBeNull();
   });
 });

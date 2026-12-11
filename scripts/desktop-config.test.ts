@@ -30,14 +30,14 @@ describe("デスクトップアプリの土台（T-90）", () => {
     expect(config.app.windows.map((window) => window.label)).toContain("main");
   });
 
-  it("T-90 CSP は design.md 14 章のとおりで、接続先を API と IPC に限る", () => {
+  it("T-90、AC-15-10 CSP は design.md 14 章、15 章のとおりで、接続先を workers.dev と IPC に限る", () => {
     const { csp } = readJson<TauriConfig>("tauri.conf.json").app.security;
     expect(csp).toContain("default-src 'self'");
     expect(csp).toContain("script-src 'self'");
     expect(csp).toContain("style-src 'self'");
     expect(csp).toContain("img-src 'self' blob: data:");
     expect(csp).toContain(
-      "connect-src https://kakitome.avakeo.workers.dev wss://kakitome.avakeo.workers.dev ipc: http://ipc.localhost",
+      "connect-src https://*.workers.dev wss://*.workers.dev ipc: http://ipc.localhost",
     );
     expect(csp).toContain("object-src 'none'");
     expect(csp).toContain("base-uri 'none'");

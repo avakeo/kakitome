@@ -6,9 +6,6 @@ import type { Problem } from "./messages";
 import { type SocketLike, type SyncDeps, Unauthorized } from "./sync";
 import type { Visibility } from "./use-sync";
 
-/** アプリがつなぐサーバー（design.md 14 章）。 */
-export const DESKTOP_API_BASE = "https://kakitome.avakeo.workers.dev";
-
 /**
  * Rust の部分とのやりとり。アクセストークンは画面には置かず、API を呼ぶ直前に受け取る。
  * 窓の表示と非表示も Rust から知らせる（AC-14-6、AC-14-13）。
