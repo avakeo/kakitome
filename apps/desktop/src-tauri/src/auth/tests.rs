@@ -3,7 +3,7 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::api::{ApiError, ExchangeOutcome, HttpTokenApi, TokenApi, Tokens};
 use super::callback::LoginSession;
@@ -280,6 +280,84 @@ fn ac_14_7_長すぎる1行は捨ててそのあとの戻りを受け取れる()
     let code = session.wait_for_callback(Duration::from_secs(3)).unwrap();
     assert_eq!(code.code, "GOOD");
     long.join().unwrap();
+    good.join().unwrap();
+}
+
+#[test]
+fn ac_14_7_ヘッダーを送り続ける接続があってもそのあとの戻りをすぐ受け取れる() {
+    let session = LoginSession::start(Device::Mac, LoginPurpose::Login).unwrap();
+    let port = session.port();
+    let state = session.state().to_string();
+
+    let flood = thread::spawn(move || {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let _ = write!(stream, "GET /callback?code=BAD&state=wrong HTTP/1.1\r\n");
+        let started = Instant::now();
+        // 待ち受けが接続を切るまで、短いヘッダーを送り続ける（最大 8 秒）
+        while started.elapsed() < Duration::from_secs(8) {
+            if write!(stream, "X-Filler: a\r\n").is_err() {
+                break;
+            }
+        }
+    });
+
+    let good = thread::spawn({
+        let state = state.clone();
+        move || {
+            thread::sleep(Duration::from_millis(100));
+            let response = call_callback(port, &format!("/callback?code=GOOD&state={state}"));
+            assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+        }
+    });
+
+    let started = Instant::now();
+    let code = session.wait_for_callback(Duration::from_secs(3)).unwrap();
+    assert_eq!(code.code, "GOOD");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    flood.join().unwrap();
+    good.join().unwrap();
+}
+
+#[test]
+fn ac_14_7_少しずつ送り続ける接続は_1_つの接続の期限で切ってそのあとの戻りを受け取る() {
+    let session = LoginSession::start(Device::Mac, LoginPurpose::Login).unwrap();
+    let port = session.port();
+    let state = session.state().to_string();
+
+    let trickle = thread::spawn(move || {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let _ = write!(stream, "GET /callback?code=BAD&state=wrong HTTP/1.1\r\n");
+        // 1 回の読み取りの上限（5 秒）より短い間隔で、1 行ずつ送る（最大 15 秒）
+        for _ in 0..15 {
+            if write!(stream, "X-Filler: a\r\n").is_err() {
+                break;
+            }
+            thread::sleep(Duration::from_secs(1));
+        }
+    });
+
+    let good = thread::spawn({
+        let state = state.clone();
+        move || {
+            thread::sleep(Duration::from_millis(100));
+            let response = call_callback(port, &format!("/callback?code=GOOD&state={state}"));
+            assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+        }
+    });
+
+    let started = Instant::now();
+    let code = session.wait_for_callback(Duration::from_secs(20)).unwrap();
+    assert_eq!(code.code, "GOOD");
+    assert!(
+        started.elapsed() < Duration::from_secs(8),
+        "{:?}",
+        started.elapsed()
+    );
+    trickle.join().unwrap();
     good.join().unwrap();
 }
 

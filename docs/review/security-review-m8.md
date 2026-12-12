@@ -11,7 +11,7 @@
 | 1 | 低〜中 | 送るキーに Cmd/Ctrl+V や Cmd/Ctrl+C を選べる | settings.rs の `parse_shortcut`、lib.rs の `set_desktop_settings` | 直す（2026-12-12、修正8） |
 | 2 | 低 | 外のリンクを開く権限で、CSP の接続先の制限を回り道して外へ送れる | capabilities/default.json の `opener:allow-open-url` | |
 | 3 | 低 | トークンを作り直した応答を受け取れないと、次の作り直しで使い回しと見なされ、ログアウトする | auth/mod.rs、auth/api.rs、Board の `refreshAppTokens` | |
-| 4 | 低 | 同じ PC のほかのプロセスが、ログインの待ち受けを止め続けられる | auth/callback.rs の `handle_connection` と `wait_for_callback_while` | |
+| 4 | 低 | 同じ PC のほかのプロセスが、ログインの待ち受けを止め続けられる | auth/callback.rs の `handle_connection` と `wait_for_callback_while` | 直す（2026-12-12、修正9） |
 
 ### 1. 送るキーに Cmd/Ctrl+V や Cmd/Ctrl+C を選べる
 

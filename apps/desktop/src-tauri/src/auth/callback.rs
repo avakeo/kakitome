@@ -1,4 +1,4 @@
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -11,8 +11,11 @@ use super::{AuthError, Device, LoginPurpose};
 const CALLBACK_PATH: &str = "/callback";
 /// 1 行とヘッダー1行の長さの上限（これより長ければ捨てる）。
 const MAX_LINE_BYTES: usize = 8 * 1024;
-/// 1 つの接続を読む・書くの上限。遅い接続で待ち受けを止めない。
+/// 1 つの接続を読み終えるまでの上限（1 回の読み取りごとではなく、接続全体）と、書く上限。
+/// 少しずつ送り続ける接続で、待ち受けを止めない。
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
+/// ヘッダーの行数の上限。ブラウザの戻りは 20 行ほど。
+const MAX_HEADER_LINES: usize = 100;
 
 /** アプリのログインの 1 回分。127.0.0.1 の空いている番号で待ち受ける（design.md 14 章）。 */
 pub struct LoginSession {
@@ -97,6 +100,12 @@ impl LoginSession {
             if !keep_waiting() {
                 return Err(AuthError::Superseded);
             }
+            // 接続が続けて来ても、期限は accept のたびに確かめる
+            if Instant::now() >= deadline {
+                return Err(AuthError::Login(
+                    "ブラウザからの戻りが時間切れになりました".to_string(),
+                ));
+            }
             match self.listener.accept() {
                 Ok((stream, _)) => {
                     if let Some(code) = handle_connection(stream, &self.state) {
@@ -107,16 +116,28 @@ impl LoginSession {
                     }
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    if Instant::now() >= deadline {
-                        return Err(AuthError::Login(
-                            "ブラウザからの戻りが時間切れになりました".to_string(),
-                        ));
-                    }
                     thread::sleep(Duration::from_millis(20));
                 }
                 Err(error) => return Err(AuthError::Login(error.to_string())),
             }
         }
+    }
+}
+
+/** 読むたびに、接続全体の期限までの残りを読み取りの上限にする。期限を過ぎたら読まない。 */
+struct DeadlineStream {
+    stream: TcpStream,
+    deadline: Instant,
+}
+
+impl Read for DeadlineStream {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let remaining = self.deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        self.stream.set_read_timeout(Some(remaining))?;
+        self.stream.read(buf)
     }
 }
 
@@ -155,16 +176,25 @@ fn handle_connection(stream: TcpStream, expected_state: &str) -> Option<String> 
     // 待ち受けはノンブロッキングにしているが、accept した接続もそれを引き継ぐ（mac の BSD 系）。
     // そのままだと、まだ届いていない戻りをすぐ諦めてしまうため、ブロッキングに戻す。
     let _ = stream.set_nonblocking(false);
-    let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
 
     let mut writer = stream.try_clone().ok()?;
-    let mut reader = BufReader::new(stream);
+    let mut reader = BufReader::new(DeadlineStream {
+        stream,
+        deadline: Instant::now() + IO_TIMEOUT,
+    });
     let request_line = read_line_limited(&mut reader, MAX_LINE_BYTES)?;
-    // ヘッダーは使わないが、読み切ってから応答する
-    while let Some(line) = read_line_limited(&mut reader, MAX_LINE_BYTES) {
+    // ヘッダーは使わないが、読み切ってから応答する。期限か行数の上限までに
+    // 終わらなければ、応答せずに切る
+    let mut header_lines = 0;
+    loop {
+        let line = read_line_limited(&mut reader, MAX_LINE_BYTES)?;
         if line == "\r\n" || line == "\n" {
             break;
+        }
+        header_lines += 1;
+        if header_lines > MAX_HEADER_LINES {
+            return None;
         }
     }
 
