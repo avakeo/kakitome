@@ -64,6 +64,7 @@ pub enum SettingsError {
     InvalidShortcut(ShortcutKind),
     SameShortcut,
     ShortcutUnavailable(ShortcutKind),
+    ReservedShortcut(ShortcutKind),
     Save(String),
 }
 
@@ -84,13 +85,28 @@ impl fmt::Display for SettingsError {
                 "{}を登録できませんでした。ほかのアプリが使っているかもしれません。前のキーのままにします",
                 kind.label()
             ),
+            SettingsError::ReservedShortcut(kind) => write!(
+                f,
+                "{}に、コピー・切り取り・貼り付けのキー（C、V、X、Insert）は選べません",
+                kind.label()
+            ),
             SettingsError::Save(reason) => write!(f, "設定を保存できませんでした（{reason}）"),
         }
     }
 }
 
 /// キーの文字列を読む。Shift だけ、または修飾キーなしのキーは、ふつうの入力を奪うので断る。
+/// コピー・切り取り・貼り付けのキーも断る（is_reserved）。
 pub fn parse_shortcut(raw: &str) -> Option<Shortcut> {
+    let shortcut = read_shortcut(raw)?;
+    if is_reserved(&shortcut) {
+        None
+    } else {
+        Some(shortcut)
+    }
+}
+
+fn read_shortcut(raw: &str) -> Option<Shortcut> {
     let shortcut = Shortcut::from_str(raw).ok()?;
     let required = Modifiers::CONTROL | Modifiers::SUPER | Modifiers::ALT;
     if shortcut.mods.intersects(required) {
@@ -100,15 +116,33 @@ pub fn parse_shortcut(raw: &str) -> Option<Shortcut> {
     }
 }
 
+/// C、V、X、Insert は、修飾キーが何でも断る。送るキーを貼り付けのキーにされると、
+/// 貼り付けるたびにクリップボードがボードに送られ、画面にも渡ってしまう
+/// （docs/review/security-review-m8.md の指摘 1）。ほかのアプリのコピーと貼り付けも奪う。
+fn is_reserved(shortcut: &Shortcut) -> bool {
+    use tauri_plugin_global_shortcut::Code;
+    matches!(
+        shortcut.key,
+        Code::KeyC | Code::KeyV | Code::KeyX | Code::Insert
+    )
+}
+
+/// キーの文字列を確かめる。断る理由も返す。
+fn check_shortcut(raw: &str, kind: ShortcutKind) -> Result<Shortcut, SettingsError> {
+    let shortcut = read_shortcut(raw).ok_or(SettingsError::InvalidShortcut(kind))?;
+    if is_reserved(&shortcut) {
+        return Err(SettingsError::ReservedShortcut(kind));
+    }
+    Ok(shortcut)
+}
+
 /// 画面から来た設定を確かめる。範囲の外、読めないキー、同じキーを断る（AC-14-19）。
 pub fn validate(settings: &DesktopSettings) -> Result<(), SettingsError> {
     if settings.send_slot >= SLOT_COUNT {
         return Err(SettingsError::SlotOutOfRange);
     }
-    let toggle = parse_shortcut(&settings.toggle_shortcut)
-        .ok_or(SettingsError::InvalidShortcut(ShortcutKind::Toggle))?;
-    let send = parse_shortcut(&settings.send_shortcut)
-        .ok_or(SettingsError::InvalidShortcut(ShortcutKind::Send))?;
+    let toggle = check_shortcut(&settings.toggle_shortcut, ShortcutKind::Toggle)?;
+    let send = check_shortcut(&settings.send_shortcut, ShortcutKind::Send)?;
     if toggle.id() == send.id() {
         return Err(SettingsError::SameShortcut);
     }
@@ -314,7 +348,7 @@ mod tests {
 
     #[test]
     fn ac_14_16_保存した設定を読み戻せる() {
-        let saved = settings(3, "Alt+Shift+M", "CommandOrControl+Alt+V");
+        let saved = settings(3, "Alt+Shift+M", "CommandOrControl+Alt+P");
         let value = serde_json::to_value(&saved).unwrap();
         assert_eq!(value["sendSlot"], 3);
         assert_eq!(from_stored(Some(&value)), saved);
@@ -368,9 +402,46 @@ mod tests {
             Err(SettingsError::SlotOutOfRange)
         );
         assert_eq!(
-            validate(&settings(6, "Alt+Shift+M", "Control+Shift+V")),
+            validate(&settings(6, "Alt+Shift+M", "Control+Shift+P")),
             Ok(())
         );
+    }
+
+    #[test]
+    fn ac_14_19_コピー_切り取り_貼り付けのキーは選べない() {
+        for reserved in [
+            "CommandOrControl+V",
+            "CommandOrControl+Shift+V",
+            "Alt+Shift+V",
+            "CommandOrControl+C",
+            "Control+Shift+C",
+            "CommandOrControl+X",
+            "Shift+Control+Insert",
+        ] {
+            assert_eq!(
+                validate(&settings(0, DEFAULT_TOGGLE_SHORTCUT, reserved)),
+                Err(SettingsError::ReservedShortcut(ShortcutKind::Send)),
+                "{reserved}"
+            );
+            assert_eq!(
+                validate(&settings(0, reserved, DEFAULT_SEND_SHORTCUT)),
+                Err(SettingsError::ReservedShortcut(ShortcutKind::Toggle)),
+                "{reserved}"
+            );
+        }
+        // 保存した値がこのキーなら、初期値に戻す（ほかのアプリが settings.json を書き換えた場合）
+        let stored = serde_json::json!({
+            "sendSlot": 2,
+            "toggleShortcut": DEFAULT_TOGGLE_SHORTCUT,
+            "sendShortcut": "CommandOrControl+V",
+        });
+        assert_eq!(
+            from_stored(Some(&stored)).send_shortcut,
+            DEFAULT_SEND_SHORTCUT
+        );
+        assert!(SettingsError::ReservedShortcut(ShortcutKind::Send)
+            .to_string()
+            .contains("C、V、X"));
     }
 
     #[test]
@@ -401,11 +472,11 @@ mod tests {
 
     #[test]
     fn ac_14_19_ほかのアプリが使うキーなら_前のキーのままにする() {
-        let registry = FakeRegistry::taking(&["Alt+Shift+V"]);
+        let registry = FakeRegistry::taking(&["Alt+Shift+P"]);
         let old = DesktopSettings::default();
         register_initial(&registry, &old);
 
-        let new = settings(0, "Alt+Shift+M", "Alt+Shift+V");
+        let new = settings(0, "Alt+Shift+M", "Alt+Shift+P");
         assert_eq!(
             switch_shortcuts(&registry, &old, &new),
             Err(SettingsError::ShortcutUnavailable(ShortcutKind::Send))
@@ -427,14 +498,14 @@ mod tests {
 
     #[test]
     fn ac_14_15_押されたキーを_設定のキーで見分ける() {
-        let current = settings(0, "Alt+Shift+M", "Alt+Shift+V");
+        let current = settings(0, "Alt+Shift+M", "Alt+Shift+P");
         let pressed = |key: &str| Shortcut::from_str(key).unwrap();
         assert_eq!(
             shortcut_action(&current, &pressed("Alt+Shift+M")),
             ShortcutAction::Toggle
         );
         assert_eq!(
-            shortcut_action(&current, &pressed("Alt+Shift+V")),
+            shortcut_action(&current, &pressed("Alt+Shift+P")),
             ShortcutAction::Send
         );
         assert_eq!(
