@@ -82,7 +82,66 @@ pnpm run deploy
 
 ### 9. 大きなテキストの CPU 時間を測る（T-82）
 
-公開したあとで行う。1MB と 4MB のテキストを追加して取得し、ダッシュボードの Worker の CPU 時間を記録する。
+公開したあとで行う。1MB と 4MB のテキストを追加して取得し、ダッシュボードの Worker の CPU 時間を記録する。無料枠の上限は 1 回のリクエストで 10ms（design.md の ADR-1）。
+
+1. （する人: 人）ブラウザで kakitome を開いてログインし、設定の画面でテキストの上限を 4MB にする。もとの値は控えておく
+2. （する人: 人）同じタブで開発者ツールのコンソールを開き、下のコードを貼って動かす。ASCII と日本語のテキストを 1MB と 4MB で 1 つずつ追加し、変更の一覧を取り、最後に消す。追加した項目は、寿命 10 分のスロット 7 に入る
+3. （する人: 人）ダッシュボードの Workers & Pages → kakitome → Logs（Workers Logs）で、コンソールに出た時刻の `POST /api/items` と `GET /api/changes` の CPU 時間を読む
+4. （する人: 人）設定の画面で、テキストの上限をもとの値に戻す
+5. （する人: Claude）結果を下の表に書く。10ms を超えたものがあれば、テキストの最大値を下げるか、本文を JSON に包まずに送るかを決め、design.md に書く
+
+```js
+(async () => {
+  const B32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+  const ulid = () => {
+    let time = Date.now();
+    let head = "";
+    for (let i = 0; i < 10; i++) {
+      head = B32[time % 32] + head;
+      time = Math.floor(time / 32);
+    }
+    const rand = crypto.getRandomValues(new Uint8Array(16));
+    return head + Array.from(rand, (b) => B32[b % 32]).join("");
+  };
+  const MIB = 1024 * 1024;
+  const cases = [
+    ["ASCII 1MB", "a".repeat(MIB)],
+    ["日本語 1MB", "あ".repeat(Math.floor(MIB / 3))],
+    ["ASCII 4MB", "a".repeat(4 * MIB)],
+    ["日本語 4MB", "あ".repeat(Math.floor((4 * MIB) / 3))],
+  ];
+  const ids = [];
+  for (const [label, body] of cases) {
+    const id = ulid();
+    const started = new Date().toISOString();
+    const t0 = performance.now();
+    const res = await fetch("/api/items", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id, slot: 6, body, lifetime: "10m" }),
+    });
+    console.log(label, "POST", res.status, started, `${Math.round(performance.now() - t0)}ms`);
+    if (res.ok) ids.push(id);
+  }
+  const started = new Date().toISOString();
+  const t0 = performance.now();
+  const res = await fetch("/api/changes?since=0");
+  await res.text();
+  console.log("GET /api/changes", res.status, started, `${Math.round(performance.now() - t0)}ms`);
+  for (const id of ids) await fetch(`/api/items/${id}`, { method: "DELETE" });
+  console.log("消しました", ids.length);
+})();
+```
+
+コンソールに出る時間は、通信を含めた待ち時間で、CPU 時間ではない。CPU 時間は 3 のログで読む。
+
+| リクエスト | CPU 時間 | 日付 |
+|---|---|---|
+| POST ASCII 1MB | | |
+| POST 日本語 1MB | | |
+| POST ASCII 4MB | | |
+| POST 日本語 4MB | | |
+| GET /api/changes（4 つ入った状態） | | |
 
 ## workers.dev にしたことで変わること
 
