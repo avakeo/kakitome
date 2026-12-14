@@ -161,6 +161,24 @@ fn ac_14_9_作り直したトークンを保存できなくても_次の作り�
 }
 
 #[test]
+fn ac_14_8_ログアウトしたら_保管したリフレッシュトークンとメモリのトークンを消す() {
+    let store = MemoryTokenStore::default();
+    store.save_refresh_token("R1").unwrap();
+    let api = FakeApi::default();
+    api.refresh(Ok(FakeApi::tokens("A2", "R2")));
+    let auth = AppAuth::with_parts(
+        Box::new(store.clone()),
+        Box::new(api),
+        "https://kakitome.example",
+    );
+    assert_eq!(auth.access_token().unwrap(), "A2");
+
+    auth.logout().unwrap();
+    assert_eq!(store.load_refresh_token().unwrap(), None);
+    assert_eq!(auth.access_token(), Err(AuthError::NotLoggedIn));
+}
+
+#[test]
 fn ac_14_7_state_が合わない戻りは断り_合う戻りだけを受ける() {
     let session = LoginSession::start(Device::Mac, LoginPurpose::Login).unwrap();
     let port = session.port();

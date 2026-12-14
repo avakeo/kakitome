@@ -39,6 +39,7 @@ export function tauriBridge(): DesktopBridge {
     // ログインと確かめ直しは、Rust がシステムのブラウザを開いて受け付ける（AC-14-7、AC-14-10）
     login: () => invoke<void>("app_login"),
     reauth: (sessionId) => invoke<void>("app_reauth", { sessionId }),
+    logout: () => invoke<void>("app_logout"),
   };
 }
 

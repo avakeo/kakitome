@@ -119,6 +119,12 @@ async fn app_reauth(
     .await
 }
 
+/// 保管したリフレッシュトークンと、メモリのアクセストークンを消す（ログアウト。AC-14-8）。
+#[tauri::command]
+fn app_logout(auth: tauri::State<'_, Arc<auth::AppAuth>>) -> Result<(), String> {
+    auth.logout().map_err(|error| error.to_string())
+}
+
 /// 自動起動が入っているか（AC-14-12）。
 #[tauri::command]
 fn autostart_enabled(app: AppHandle) -> Result<bool, String> {
@@ -447,6 +453,7 @@ pub fn run() {
         .plugin(navigation_guard_plugin())
         .invoke_handler(tauri::generate_handler![
             app_access_token,
+            app_logout,
             app_login,
             app_reauth,
             autostart_enabled,
