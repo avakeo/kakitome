@@ -37,8 +37,8 @@
 
 ## 情報（いまは害がないが、知っておくこと）
 
-- security.ts：Authorization ヘッダーが付いていれば、値が何でも Origin を確かめない。プリフライトが要るので外のサイトからは突けないが、Bearer のトークンを読めたときだけ飛ばすほうが確実
-- auth.ts と Board の authenticate：セッションの種類を確かめないので、ブラウザのセッションも Bearer で通る
+- security.ts：Authorization ヘッダーが付いていれば、値が何でも Origin を確かめない。プリフライトが要るので外のサイトからは突けないが、Bearer のトークンを読めたときだけ飛ばすほうが確実。→ 2026-12-14 に直した（修正12）
+- auth.ts と Board の authenticate：セッションの種類を確かめないので、ブラウザのセッションも Bearer で通る。→ 2026-12-14 に直した（修正12）
 - `tauri://localhost` と `http://tauri.localhost` は、ほかの Tauri アプリとも同じオリジン。資格情報を許さない CORS なので、いまは害がない
 - ログアウト（desktop.ts）は、キーチェーンのリフレッシュトークンとメモリのアクセストークンを消さない。次の作り直しが 401 になったところで消える。→ 2026-12-14 に直した（修正11）。サーバーに届かなくても消す
 - design.md が挙げる tauri-plugin-updater（AC-14-14）は、`feat/m8-desktop` にはまだ入っていない（T-98 は `feat/m9-selfhost` にある）

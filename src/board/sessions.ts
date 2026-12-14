@@ -106,11 +106,14 @@ export function findActiveSession(
   sql: SqlStorage,
   tokenHash: string,
   now: number,
+  kind?: SessionKind,
 ): SessionView | null {
   const record = sql
     .exec<SessionRecord>("SELECT * FROM sessions WHERE token_hash = ?", tokenHash)
     .toArray()[0];
   if (!record || record.revoked_at !== null || now >= record.expires_at) return null;
+  // トークンの届き方と、セッションの種類が合わなければ通さない（Worker は必ず渡す）
+  if (kind !== undefined && record.kind !== kind) return null;
   // アプリのアクセストークンは 15 分で切れる（AC-14-9 のリフレッシュで作り直す）
   if (record.access_expires_at !== null && now >= record.access_expires_at) return null;
   if (now - record.last_used_at >= LAST_USED_INTERVAL_MS) {

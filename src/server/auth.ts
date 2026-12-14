@@ -38,10 +38,10 @@ export const requireSession: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (authorization !== undefined) {
     // Authorization があれば Bearer だけで確かめる。Cookie には戻らない（CSRF を防ぐ）
     const token = readBearerToken(authorization);
-    session = token ? await boardStub(c.env).authenticate(token) : null;
+    session = token ? await boardStub(c.env).authenticate(token, "app") : null;
   } else {
     const token = readSessionToken(c.req.header("cookie") ?? null);
-    session = token ? await boardStub(c.env).authenticate(token) : null;
+    session = token ? await boardStub(c.env).authenticate(token, "browser") : null;
   }
   if (!session) return problem(c, 401, "ログインが必要です");
   c.set("session", session);
