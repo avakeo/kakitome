@@ -114,6 +114,52 @@ fn ac_14_9_断られたリフレッシュトークンは消してログインし
     assert_eq!(store.load_refresh_token().unwrap(), None);
 }
 
+/** 保存が失敗するように切り替えられる置き場所。 */
+#[derive(Clone, Default)]
+struct FlakyStore {
+    inner: MemoryTokenStore,
+    fail_save: Arc<Mutex<bool>>,
+}
+
+impl TokenStore for FlakyStore {
+    fn load_refresh_token(&self) -> Result<Option<String>, String> {
+        self.inner.load_refresh_token()
+    }
+    fn save_refresh_token(&self, token: &str) -> Result<(), String> {
+        if *self.fail_save.lock().unwrap() {
+            return Err("キーチェーンに書けない".to_string());
+        }
+        self.inner.save_refresh_token(token)
+    }
+    fn delete_refresh_token(&self) -> Result<(), String> {
+        self.inner.delete_refresh_token()
+    }
+}
+
+#[test]
+fn ac_14_9_作り直したトークンを保存できなくても_次の作り直しは新しいトークンで行う() {
+    let store = FlakyStore::default();
+    store.inner.save_refresh_token("R1").unwrap();
+    *store.fail_save.lock().unwrap() = true;
+    let api = FakeApi::default();
+    api.refresh(Ok(FakeApi::tokens("A2", "R2")));
+    api.refresh(Ok(FakeApi::tokens("A3", "R3")));
+
+    let auth = AppAuth::with_parts(
+        Box::new(store.clone()),
+        Box::new(api.clone()),
+        "https://kakitome.example",
+    );
+    // 保存に失敗しても、サーバーはもう R1 を使い終わりにしている。A2 は使える
+    assert_eq!(auth.access_token().unwrap(), "A2");
+
+    // 次の作り直しでは、保存できなかった R2 を使う（R1 を送ると使い回しと見なされる）
+    *store.fail_save.lock().unwrap() = false;
+    assert_eq!(auth.refresh_now().unwrap(), "A3");
+    assert_eq!(api.refresh_calls.lock().unwrap().as_slice(), ["R1", "R2"]);
+    assert_eq!(store.load_refresh_token().unwrap().as_deref(), Some("R3"));
+}
+
 #[test]
 fn ac_14_7_state_が合わない戻りは断り_合う戻りだけを受ける() {
     let session = LoginSession::start(Device::Mac, LoginPurpose::Login).unwrap();
