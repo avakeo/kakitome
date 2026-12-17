@@ -3,3 +3,6 @@ allowBuilds:
   workerd: true
 minimumReleaseAge: 20160
 saveExact: true
+# scripts を、どの OS でも同じシェルの書き方で動かす。
+# Windows の cmd は `CLOUDFLARE_ENV=selfhost vite build` のような、環境変数を前に置く書き方を受け付けないため
+shellEmulator: true
