@@ -41,3 +41,18 @@ describe("アプリに入れる公開の道具（T-107）", () => {
     expect(conf.bundle.resources).toEqual({ "selfhost/": "selfhost/" });
   });
 });
+
+describe("Windows でのリリースのビルド（T-107）", () => {
+  it("T-107 環境変数を前に置く scripts があるなら、pnpm はどの OS でも同じシェルの書き方で動かす", () => {
+    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
+      scripts: Record<string, string>;
+    };
+    // `CLOUDFLARE_ENV=selfhost vite build` は Windows の cmd では動かない
+    const withEnv = Object.entries(pkg.scripts).filter(([, command]) =>
+      /(^|&&\s*)[A-Z_]+=\S+\s/.test(command),
+    );
+    expect(withEnv.map(([name]) => name)).toContain("build:selfhost");
+    const workspace = readFileSync(join(root, "pnpm-workspace.yaml"), "utf8");
+    expect(workspace).toMatch(/^shellEmulator: true$/m);
+  });
+});
