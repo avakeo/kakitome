@@ -3,7 +3,7 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::api::{ApiError, ExchangeOutcome, HttpTokenApi, TokenApi, Tokens};
 use super::callback::LoginSession;
@@ -112,6 +112,70 @@ fn ac_14_9_断られたリフレッシュトークンは消してログインし
     );
     assert_eq!(auth.access_token(), Err(AuthError::SessionRejected));
     assert_eq!(store.load_refresh_token().unwrap(), None);
+}
+
+/** 保存が失敗するように切り替えられる置き場所。 */
+#[derive(Clone, Default)]
+struct FlakyStore {
+    inner: MemoryTokenStore,
+    fail_save: Arc<Mutex<bool>>,
+}
+
+impl TokenStore for FlakyStore {
+    fn load_refresh_token(&self) -> Result<Option<String>, String> {
+        self.inner.load_refresh_token()
+    }
+    fn save_refresh_token(&self, token: &str) -> Result<(), String> {
+        if *self.fail_save.lock().unwrap() {
+            return Err("キーチェーンに書けない".to_string());
+        }
+        self.inner.save_refresh_token(token)
+    }
+    fn delete_refresh_token(&self) -> Result<(), String> {
+        self.inner.delete_refresh_token()
+    }
+}
+
+#[test]
+fn ac_14_9_作り直したトークンを保存できなくても_次の作り直しは新しいトークンで行う() {
+    let store = FlakyStore::default();
+    store.inner.save_refresh_token("R1").unwrap();
+    *store.fail_save.lock().unwrap() = true;
+    let api = FakeApi::default();
+    api.refresh(Ok(FakeApi::tokens("A2", "R2")));
+    api.refresh(Ok(FakeApi::tokens("A3", "R3")));
+
+    let auth = AppAuth::with_parts(
+        Box::new(store.clone()),
+        Box::new(api.clone()),
+        "https://kakitome.example",
+    );
+    // 保存に失敗しても、サーバーはもう R1 を使い終わりにしている。A2 は使える
+    assert_eq!(auth.access_token().unwrap(), "A2");
+
+    // 次の作り直しでは、保存できなかった R2 を使う（R1 を送ると使い回しと見なされる）
+    *store.fail_save.lock().unwrap() = false;
+    assert_eq!(auth.refresh_now().unwrap(), "A3");
+    assert_eq!(api.refresh_calls.lock().unwrap().as_slice(), ["R1", "R2"]);
+    assert_eq!(store.load_refresh_token().unwrap().as_deref(), Some("R3"));
+}
+
+#[test]
+fn ac_14_8_ログアウトしたら_保管したリフレッシュトークンとメモリのトークンを消す() {
+    let store = MemoryTokenStore::default();
+    store.save_refresh_token("R1").unwrap();
+    let api = FakeApi::default();
+    api.refresh(Ok(FakeApi::tokens("A2", "R2")));
+    let auth = AppAuth::with_parts(
+        Box::new(store.clone()),
+        Box::new(api),
+        "https://kakitome.example",
+    );
+    assert_eq!(auth.access_token().unwrap(), "A2");
+
+    auth.logout().unwrap();
+    assert_eq!(store.load_refresh_token().unwrap(), None);
+    assert_eq!(auth.access_token(), Err(AuthError::NotLoggedIn));
 }
 
 #[test]
@@ -280,6 +344,84 @@ fn ac_14_7_長すぎる1行は捨ててそのあとの戻りを受け取れる()
     let code = session.wait_for_callback(Duration::from_secs(3)).unwrap();
     assert_eq!(code.code, "GOOD");
     long.join().unwrap();
+    good.join().unwrap();
+}
+
+#[test]
+fn ac_14_7_ヘッダーを送り続ける接続があってもそのあとの戻りをすぐ受け取れる() {
+    let session = LoginSession::start(Device::Mac, LoginPurpose::Login).unwrap();
+    let port = session.port();
+    let state = session.state().to_string();
+
+    let flood = thread::spawn(move || {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let _ = write!(stream, "GET /callback?code=BAD&state=wrong HTTP/1.1\r\n");
+        let started = Instant::now();
+        // 待ち受けが接続を切るまで、短いヘッダーを送り続ける（最大 8 秒）
+        while started.elapsed() < Duration::from_secs(8) {
+            if write!(stream, "X-Filler: a\r\n").is_err() {
+                break;
+            }
+        }
+    });
+
+    let good = thread::spawn({
+        let state = state.clone();
+        move || {
+            thread::sleep(Duration::from_millis(100));
+            let response = call_callback(port, &format!("/callback?code=GOOD&state={state}"));
+            assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+        }
+    });
+
+    let started = Instant::now();
+    let code = session.wait_for_callback(Duration::from_secs(3)).unwrap();
+    assert_eq!(code.code, "GOOD");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    flood.join().unwrap();
+    good.join().unwrap();
+}
+
+#[test]
+fn ac_14_7_少しずつ送り続ける接続は_1_つの接続の期限で切ってそのあとの戻りを受け取る() {
+    let session = LoginSession::start(Device::Mac, LoginPurpose::Login).unwrap();
+    let port = session.port();
+    let state = session.state().to_string();
+
+    let trickle = thread::spawn(move || {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let _ = write!(stream, "GET /callback?code=BAD&state=wrong HTTP/1.1\r\n");
+        // 1 回の読み取りの上限（5 秒）より短い間隔で、1 行ずつ送る（最大 15 秒）
+        for _ in 0..15 {
+            if write!(stream, "X-Filler: a\r\n").is_err() {
+                break;
+            }
+            thread::sleep(Duration::from_secs(1));
+        }
+    });
+
+    let good = thread::spawn({
+        let state = state.clone();
+        move || {
+            thread::sleep(Duration::from_millis(100));
+            let response = call_callback(port, &format!("/callback?code=GOOD&state={state}"));
+            assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+        }
+    });
+
+    let started = Instant::now();
+    let code = session.wait_for_callback(Duration::from_secs(20)).unwrap();
+    assert_eq!(code.code, "GOOD");
+    assert!(
+        started.elapsed() < Duration::from_secs(8),
+        "{:?}",
+        started.elapsed()
+    );
+    trickle.join().unwrap();
     good.join().unwrap();
 }
 

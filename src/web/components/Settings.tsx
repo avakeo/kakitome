@@ -13,8 +13,16 @@ import type { Account, PasskeyView, SessionView } from "../account";
 import type { ApiResult } from "../api";
 import { authMessage } from "../auth";
 import type { Autostart } from "../autostart";
+import {
+  type DesktopSettings,
+  type DesktopSettingsStore,
+  formatShortcut,
+  SAME_SHORTCUT_MESSAGE,
+  shortcutFromKey,
+} from "../desktop-settings";
 import { ENTER_MODES, type EnterMode } from "../enter-mode";
 import { formatDateTime } from "../format";
+import { SLOT_COUNT } from "../slots";
 import { RecoveryCodes } from "./RecoveryCodes";
 
 type Props = {
@@ -32,6 +40,8 @@ type Props = {
   server?:
     | { address: string; onChange: () => void; qr?: (() => ComponentChildren) | undefined }
     | undefined;
+  /** デスクトップだけ。送る先のスロットとショートカットキー（AC-14-16、AC-14-19）。 */
+  desktopSettings?: DesktopSettingsStore | undefined;
 };
 
 const LIFETIMES = LIFETIME_CHOICES;
@@ -58,6 +68,7 @@ export function Settings({
   autostart,
   onOpenPasskeyInBrowser,
   server,
+  desktopSettings,
 }: Props) {
   const [textKb, setTextKb] = useState("");
   const [imageMb, setImageMb] = useState("");
@@ -69,6 +80,8 @@ export function Settings({
   const [errors, setErrors] = useState<string[]>([]);
   const [autostartOn, setAutostartOn] = useState<boolean | null>(null);
   const [showQr, setShowQr] = useState(false);
+  const [desktop, setDesktop] = useState<DesktopSettings | null>(null);
+  const [desktopMessage, setDesktopMessage] = useState<string | null>(null);
 
   const loadPasskeys = async () => {
     const result = await account.listPasskeys();
@@ -99,6 +112,41 @@ export function Settings({
       .then(setAutostartOn)
       .catch(() => setAutostartOn(null));
   }, [autostart]);
+
+  // 端末の設定はアプリ（Rust）から読む。サーバーには置かない（AC-14-16）
+  useEffect(() => {
+    if (!desktopSettings) return;
+    void desktopSettings
+      .load()
+      .then(setDesktop)
+      .catch(() => setDesktop(null));
+  }, [desktopSettings]);
+
+  /** 端末の設定を保存する。断られたら理由を出し、前の値のままにする（AC-14-19）。 */
+  const saveDesktop = async (next: DesktopSettings) => {
+    if (!desktopSettings) return;
+    setDesktopMessage(null);
+    if (next.toggleShortcut === next.sendShortcut) {
+      setDesktopMessage(SAME_SHORTCUT_MESSAGE);
+      return;
+    }
+    try {
+      setDesktop(await desktopSettings.save(next));
+    } catch (error) {
+      setDesktopMessage(typeof error === "string" ? error : "設定を保存できませんでした");
+    }
+  };
+
+  /** キーの欄で押したキーを、そのまま新しいキーにする。 */
+  const captureShortcut = (field: "toggleShortcut" | "sendShortcut") => (event: KeyboardEvent) => {
+    if (!desktopSettings || !desktop) return;
+    // Tab で欄を移れるようにする
+    if (event.key === "Tab") return;
+    event.preventDefault();
+    const shortcut = shortcutFromKey(event, desktopSettings.isMac);
+    if (shortcut === null) return;
+    void saveDesktop({ ...desktop, [field]: shortcut });
+  };
 
   /**
    * 確かめ直しが要る操作。403 が返ったら、パスキーの確認を出してからもう一度送る。
@@ -238,6 +286,47 @@ export function Settings({
             />
             PC にログインしたときに自動で起動する
           </label>
+        ) : null}
+        {desktopSettings && desktop ? (
+          <>
+            <label>
+              クリップボードを送る先
+              <select
+                value={String(desktop.sendSlot)}
+                onChange={(event) =>
+                  void saveDesktop({ ...desktop, sendSlot: Number(event.currentTarget.value) })
+                }
+              >
+                {Array.from({ length: SLOT_COUNT }, (_, slot) => (
+                  <option key={slot} value={String(slot)}>
+                    スロット {slot + 1}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              窓を開け閉めするキー
+              <input
+                readOnly
+                value={formatShortcut(desktop.toggleShortcut, desktopSettings.isMac)}
+                onKeyDown={captureShortcut("toggleShortcut")}
+              />
+            </label>
+            <label>
+              クリップボードを送るキー
+              <input
+                readOnly
+                value={formatShortcut(desktop.sendShortcut, desktopSettings.isMac)}
+                onKeyDown={captureShortcut("sendShortcut")}
+              />
+            </label>
+            <p class="hint">キーの欄を選んでから、新しいキーを押してください</p>
+            {desktopMessage ? (
+              <p class="error" role="alert">
+                {desktopMessage}
+              </p>
+            ) : null}
+          </>
         ) : null}
       </section>
 
