@@ -19,6 +19,8 @@ export type DesktopBridge = {
   login(): Promise<void>;
   /** ブラウザで確かめ直す。sessionId は、いまのアプリのセッション（AC-14-10）。 */
   reauth(sessionId: string): Promise<void>;
+  /** アプリが保管したリフレッシュトークンと、メモリのアクセストークンを消す。 */
+  logout(): Promise<void>;
 };
 
 /** WebSocket のうち、デスクトップで使う部分。テストでは偽物に差し替える。 */
@@ -231,6 +233,15 @@ export function createDesktopAccount(config: DesktopConfig): Account {
         return { ok: false, message: error instanceof Error ? error.message : String(error) };
       }
     },
-    logout: () => call("POST", "/api/auth/logout", {}),
+    /** サーバーに届かなくても、アプリが保管したトークンは消す（端末にログインの情報を残さない）。 */
+    async logout(): Promise<ApiResult<undefined>> {
+      try {
+        return await call<undefined>("POST", "/api/auth/logout", {});
+      } catch {
+        return { ok: false, problem: { status: 0, type: "network" } };
+      } finally {
+        await config.bridge.logout().catch(() => {});
+      }
+    },
   };
 }

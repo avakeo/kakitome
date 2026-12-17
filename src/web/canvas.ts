@@ -28,6 +28,23 @@ export async function drawToBytes(
   return { bytes: new Uint8Array(await blob.arrayBuffer()), mime: blob.type };
 }
 
+/**
+ * RGBA の画素を PNG にする。デスクトップでクリップボードの画像を送るときに使う（AC-14-17）。
+ * 窓を隠したまま動くよう、DOM の canvas ではなく OffscreenCanvas を使う。実機で確かめる（T-111）。
+ */
+export async function rgbaToPng(
+  width: number,
+  height: number,
+  rgba: Uint8Array,
+): Promise<Uint8Array> {
+  const canvas = new OffscreenCanvas(width, height);
+  const context = canvas.getContext("2d");
+  if (context === null) throw new Error("画像を書き出せなかった");
+  context.putImageData(new ImageData(new Uint8ClampedArray(rgba), width, height), 0, 0);
+  const blob = await canvas.convertToBlob({ type: "image/png" });
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
 /** ブラウザで使う ImageDeps。描き直すときは、JPEG は JPEG、それ以外は PNG で書き出す（画質を落とさない）。 */
 export const browserImageDeps: ImageDeps = {
   redraw: async (bytes, mime) =>

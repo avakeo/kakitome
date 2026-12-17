@@ -42,6 +42,7 @@
   },
   "plugins": {
     "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDNENjY3MEMzNDVBNjAxMjkKUldRcEFhWkZ3M0JtUGNmSDA5QVJEZnY2NFplV0dTUHJYR1JlZUZqY2RBREMrVytydVNNTnIwVnUK",
       "endpoints": ["https://github.com/avakeo/kakitome/releases/latest/download/latest.json"]
     }
   }
