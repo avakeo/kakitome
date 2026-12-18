@@ -60,6 +60,7 @@ function setUp(
       onVisibility: () => () => {},
       login: vi.fn(async () => {}),
       reauth: vi.fn(async () => {}),
+      logout: vi.fn(async () => {}),
     },
     fetch: options.fetch ?? vi.fn(async () => json({})),
     createSocket:
@@ -232,5 +233,27 @@ describe("デスクトップの設定の操作（修正1）", () => {
       ok: false,
       message: "ブラウザからの戻りが時間切れになりました",
     });
+  });
+
+  it("AC-14-8 ログアウトは、サーバーのセッションを消してから、アプリが保管したトークンも消す", async () => {
+    const fetch = vi.fn(async () => new Response(null, { status: 204 }));
+    const { config } = setUp({ fetch });
+    const account = createDesktopAccount(config);
+
+    expect((await account.logout()).ok).toBe(true);
+    const [url] = call(fetch);
+    expect(url).toBe(`${BASE}/api/auth/logout`);
+    expect(config.bridge.logout).toHaveBeenCalledTimes(1);
+  });
+
+  it("AC-14-8 サーバーに届かなくても、アプリが保管したトークンは消す", async () => {
+    const fetch = vi.fn(async () => {
+      throw new TypeError("offline");
+    });
+    const { config } = setUp({ fetch });
+    const account = createDesktopAccount(config);
+
+    await account.logout();
+    expect(config.bridge.logout).toHaveBeenCalledTimes(1);
   });
 });

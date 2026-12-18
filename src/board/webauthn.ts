@@ -26,10 +26,12 @@ export type RequestOptions = Omit<PublicKeyCredentialRequestOptionsJSON, "extens
 
 export type WebAuthnConfig = { rpID: string; origins: string[] };
 
-export function readConfig(env: { RP_ID: string; ORIGINS: string }): WebAuthnConfig {
+/** RP_ID と ORIGINS がない Worker は、requireConfigured が先に 503 を返す（design.md 15 章）。 */
+export function readConfig(env: { RP_ID?: string; ORIGINS?: string }): WebAuthnConfig {
   return {
-    rpID: env.RP_ID,
-    origins: env.ORIGINS.split(",")
+    rpID: env.RP_ID ?? "",
+    origins: (env.ORIGINS ?? "")
+      .split(",")
       .map((origin) => origin.trim())
       .filter((origin) => origin !== ""),
   };

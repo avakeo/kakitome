@@ -3,6 +3,7 @@ import { render } from "preact";
 import { AppLogin } from "./components/AppLogin";
 import { Gate } from "./Gate";
 import { registerServiceWorker } from "./register-sw";
+import { takeSetupToken } from "./setup-link";
 
 const root = document.getElementById("app");
 if (root) {
@@ -14,7 +15,7 @@ if (root) {
     // デスクトップ用の画面は、必要なときだけ読み込む（T-95）
     void import("./desktop-main").then((module) => module.renderDesktop(root));
   } else {
-    render(<Gate />, root);
+    render(<Gate setupToken={takeSetupToken(window.location, window.history)} />, root);
     void registerServiceWorker(navigator, import.meta.env.PROD);
   }
 }

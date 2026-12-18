@@ -30,7 +30,7 @@ wsRoutes.get("/ws", async (c) => {
       return problem(c, 403, "このオリジンからの接続は受け付けません");
     }
     const token = readSessionToken(c.req.header("cookie") ?? null);
-    const session = token ? await boardStub(c.env).authenticate(token) : null;
+    const session = token ? await boardStub(c.env).authenticate(token, "browser") : null;
     if (!session) return problem(c, 401, "ログインが必要です");
     sessionId = session.id;
   }

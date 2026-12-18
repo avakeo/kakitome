@@ -69,4 +69,36 @@ describe("Bearer のトークン（T-92）", () => {
       expect((await send("GET", "/api/session", { cookie, authorization })).status).toBe(401);
     }
   });
+
+  it("AC-8-2 ブラウザのセッションのトークンは Bearer で使えず、アプリのトークンは Cookie で使えない", async () => {
+    const { cookie, tokens } = await appTokensForTest("bearer-kind");
+    const browserToken = cookie.slice(cookie.indexOf("=") + 1);
+    expect(browserToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(
+      (await send("GET", "/api/session", { authorization: `Bearer ${browserToken}` })).status,
+    ).toBe(401);
+    expect(
+      (await send("GET", "/api/session", { cookie: `__Host-kakitome=${tokens.accessToken}` }))
+        .status,
+    ).toBe(401);
+    // それぞれの正しい使い方では通る
+    expect((await send("GET", "/api/session", { cookie })).status).toBe(200);
+    expect(
+      (await send("GET", "/api/session", { authorization: `Bearer ${tokens.accessToken}` })).status,
+    ).toBe(200);
+  });
+
+  it("AC-8-2 形の正しい Bearer がないときは、Authorization があっても Origin を確かめる", async () => {
+    const res = await send(
+      "POST",
+      "/api/auth/logout",
+      {
+        authorization: "Basic abc",
+        origin: "https://evil.example",
+        "content-type": "application/json",
+      },
+      "{}",
+    );
+    expect(res.status).toBe(403);
+  });
 });

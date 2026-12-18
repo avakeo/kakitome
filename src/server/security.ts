@@ -2,6 +2,7 @@ import type { MiddlewareHandler } from "hono";
 import { readConfig } from "../board/webauthn";
 import { SECURITY_HEADERS } from "../domain/security-headers";
 import type { AppEnv } from "./auth";
+import { readBearerToken } from "./auth";
 import { problem } from "./problem";
 
 /** すべての応答に、セキュリティのヘッダーを付ける（design.md 9 章）。 */
@@ -29,13 +30,14 @@ const APP_TOKEN_PATHS = new Set(["/api/app/token", "/api/app/refresh"]);
 
 /**
  * 書き込みの API は、Origin が自分のオリジンのときだけ受け付ける（CSRF。AC-8-2）。
- * Bearer のリクエストにはブラウザの資格情報がないので、Origin は確かめない（T-92）。
+ * 形の正しい Bearer のリクエストにはブラウザの資格情報がないので、Origin は確かめない（T-92）。
  * 本文は JSON かマルチパート（画像）だけにする。
  */
 export const checkOrigin: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (SAFE_METHODS.has(c.req.method)) return next();
   const origin = c.req.header("origin");
-  const skipOrigin = c.req.header("authorization") !== undefined || APP_TOKEN_PATHS.has(c.req.path);
+  const skipOrigin =
+    readBearerToken(c.req.header("authorization")) !== null || APP_TOKEN_PATHS.has(c.req.path);
   if (!skipOrigin && !isAllowedOrigin(c.env, origin)) {
     return problem(c, 403, "このオリジンからの書き込みは受け付けません");
   }

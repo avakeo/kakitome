@@ -11,7 +11,7 @@ mod tests;
 
 pub use api::{ApiError, ExchangeOutcome, HttpTokenApi, TokenApi, Tokens};
 pub use callback::{LoginCallback, LoginSession};
-pub use pkce::{authorize_url, new_pkce_verifier, new_state, pkce_challenge};
+pub use pkce::{authorize_url, new_pkce_verifier, new_state, pkce_challenge, random_urlsafe};
 pub use store::{KeyringTokenStore, MemoryTokenStore, TokenStore};
 
 use std::fmt;
@@ -89,6 +89,12 @@ pub struct AppAuth {
     api: Box<dyn TokenApi>,
     authorize_base: String,
     access: Mutex<Option<String>>,
+    /**
+     * 鍵の保管場所に保存できなかったリフレッシュトークン。サーバーは前のトークンを
+     * 使い終わりにしているので、次の作り直しではこちらを使う（使い回しと見なされないため）。
+     * 保存できたら空にする。`access` のロックの中でだけ触る。
+     */
+    unsaved_refresh: Mutex<Option<String>>,
     /** 何回目のログインか。押し直したら増え、前の待ち受けは止まる（AC-14-7）。 */
     login_attempt: AtomicU64,
 }
@@ -113,6 +119,7 @@ impl AppAuth {
             api,
             authorize_base: authorize_base.trim_end_matches('/').to_string(),
             access: Mutex::new(None),
+            unsaved_refresh: Mutex::new(None),
             login_attempt: AtomicU64::new(0),
         }
     }
@@ -133,16 +140,23 @@ impl AppAuth {
     }
 
     fn refresh_locked(&self, access: &mut Option<String>) -> Result<String, AuthError> {
-        let refresh_token = self
-            .store
-            .load_refresh_token()
-            .map_err(AuthError::Store)?
-            .ok_or(AuthError::NotLoggedIn)?;
+        let mut unsaved = self.unsaved_refresh.lock().map_err(store_error)?;
+        let refresh_token = match unsaved.clone() {
+            Some(token) => token,
+            None => self
+                .store
+                .load_refresh_token()
+                .map_err(AuthError::Store)?
+                .ok_or(AuthError::NotLoggedIn)?,
+        };
         match self.api.refresh(&refresh_token) {
             Ok(ExchangeOutcome::Tokens(tokens)) => {
-                self.store
-                    .save_refresh_token(&tokens.refresh_token)
-                    .map_err(AuthError::Store)?;
+                // 保存できなくても、新しいトークンはメモリに残して使い続ける。
+                // 次に作り直したときに、もう一度保存を試す
+                *unsaved = match self.store.save_refresh_token(&tokens.refresh_token) {
+                    Ok(()) => None,
+                    Err(_) => Some(tokens.refresh_token),
+                };
                 *access = Some(tokens.access_token.clone());
                 Ok(tokens.access_token)
             }
@@ -152,6 +166,7 @@ impl AppAuth {
             Err(ApiError::Unauthorized) => {
                 // セッションごと無効になった。保存したトークンも捨てる（AC-14-8）
                 let _ = self.store.delete_refresh_token();
+                *unsaved = None;
                 *access = None;
                 Err(AuthError::SessionRejected)
             }
@@ -219,10 +234,12 @@ impl AppAuth {
 
         match (reauth, outcome) {
             (false, ExchangeOutcome::Tokens(tokens)) => {
+                let mut access = self.access.lock().map_err(store_error)?;
                 self.store
                     .save_refresh_token(&tokens.refresh_token)
                     .map_err(AuthError::Store)?;
-                *self.access.lock().map_err(store_error)? = Some(tokens.access_token);
+                *self.unsaved_refresh.lock().map_err(store_error)? = None;
+                *access = Some(tokens.access_token);
                 Ok(())
             }
             (true, ExchangeOutcome::Reauthenticated) => Ok(()),
@@ -234,10 +251,12 @@ impl AppAuth {
 
     /** 保存したログインの情報を消す。 */
     pub fn logout(&self) -> Result<(), AuthError> {
+        let mut access = self.access.lock().map_err(store_error)?;
+        *access = None;
+        *self.unsaved_refresh.lock().map_err(store_error)? = None;
         self.store
             .delete_refresh_token()
             .map_err(AuthError::Store)?;
-        *self.access.lock().map_err(store_error)? = None;
         Ok(())
     }
 }

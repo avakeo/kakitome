@@ -239,7 +239,6 @@ export function ItemCard({
           data-testid="item-markdown"
           onClick={onMarkdownClick}
           // DOMPurify を通した HTML。dangerouslySetInnerHTML を使うのはここだけ（design.md 9 章）
-          // biome-ignore lint/security/noDangerouslySetInnerHtml: renderMarkdown で無害にしてある
           dangerouslySetInnerHTML={{ __html: markdown }}
         />
       ) : item.kind === "text" ? (

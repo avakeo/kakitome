@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseJsonc, productionProblems } from "./deploy-config.ts";
+import {
+  parseJsonc,
+  productionProblems,
+  rateLimitProblems,
+  selfhostProblems,
+} from "./deploy-config.ts";
 
 const config = (rpId: string, origins: string) => ({
   env: { production: { vars: { RP_ID: rpId, ORIGINS: origins } } },
@@ -48,5 +53,61 @@ describe("公開の前の設定の確かめ（T-81）", () => {
     ).toEqual({
       url: "https://a.example",
     });
+  });
+});
+
+describe("配る形の設定の確かめ（T-101）", () => {
+  const base = {
+    vars: undefined as Record<string, string> | undefined,
+    secrets: { required: ["SETUP_TOKEN"] },
+    durable_objects: { bindings: [{ name: "BOARD", class_name: "Board" }] },
+    r2_buckets: [{ binding: "IMAGES", bucket_name: "kakitome-images" }],
+  };
+
+  it("AC-15-4 wrangler.jsonc の env.selfhost は、アドレスを書かずにアプリから渡す形になっている", () => {
+    const text = readFileSync(join(import.meta.dirname, "..", "wrangler.jsonc"), "utf8");
+    expect(selfhostProblems(parseJsonc(text) as Parameters<typeof selfhostProblems>[0])).toEqual(
+      [],
+    );
+  });
+
+  it("AC-15-4 env.selfhost に RP_ID や ORIGINS が書いてあれば止める", () => {
+    expect(
+      selfhostProblems({ env: { selfhost: { ...base, vars: { RP_ID: "a.workers.dev" } } } }),
+    ).toContain("env.selfhost には RP_ID と ORIGINS を書かない（アプリが --var で渡す）");
+  });
+
+  it("env.selfhost がない、または Durable Object、R2、設定トークンが足りなければ止める", () => {
+    expect(selfhostProblems({})).toEqual(["wrangler.jsonc に env.selfhost がありません"]);
+    expect(selfhostProblems({ env: { selfhost: {} } })).toEqual([
+      "env.selfhost に Durable Object の BOARD がありません",
+      "env.selfhost に R2 の IMAGES がありません",
+      "env.selfhost の secrets.required に SETUP_TOKEN がありません",
+    ]);
+  });
+});
+
+describe("ログインの API の Rate Limiting の設定（design.md 7 章）", () => {
+  const limiter = { name: "AUTH_LIMITER", namespace_id: "1001", simple: { limit: 10, period: 60 } };
+
+  it("AC-8-12 wrangler.jsonc は、上と production と selfhost のどれにも AUTH_LIMITER がある", () => {
+    const text = readFileSync(join(import.meta.dirname, "..", "wrangler.jsonc"), "utf8");
+    expect(rateLimitProblems(parseJsonc(text) as Parameters<typeof rateLimitProblems>[0])).toEqual(
+      [],
+    );
+  });
+
+  it("AC-8-12 env に AUTH_LIMITER がなければ止める。ratelimits は env に引き継がれない", () => {
+    expect(
+      rateLimitProblems({
+        ratelimits: [limiter],
+        env: { production: { ratelimits: [limiter] }, selfhost: {} },
+      }),
+    ).toEqual(["env.selfhost の ratelimits に AUTH_LIMITER がありません"]);
+    expect(rateLimitProblems({ env: { production: {}, selfhost: {} } })).toEqual([
+      "wrangler.jsonc の ratelimits に AUTH_LIMITER がありません",
+      "env.production の ratelimits に AUTH_LIMITER がありません",
+      "env.selfhost の ratelimits に AUTH_LIMITER がありません",
+    ]);
   });
 });

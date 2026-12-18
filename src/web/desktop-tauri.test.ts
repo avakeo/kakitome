@@ -22,7 +22,15 @@ vi.mock("@tauri-apps/api/image", () => ({ Image: { fromBytes: mocks.fromBytes } 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: mocks.listen }));
 
-import { isOpenableUrl, tauriBridge, tauriClipboard, tauriOpenExternal } from "./desktop-tauri";
+import {
+  isOpenableUrl,
+  tauriAppUpdate,
+  tauriBridge,
+  tauriClipboard,
+  tauriOpenExternal,
+  tauriPublish,
+  tauriServer,
+} from "./desktop-tauri";
 
 describe("デスクトップのクリップボードと外のリンク（T-97）", () => {
   it("AC-14-5 テキストのコピーは、OS のクリップボードに入れる", async () => {
@@ -74,5 +82,60 @@ describe("デスクトップのクリップボードと外のリンク（T-97）
     const bridge = tauriBridge();
     await bridge.reauth("01JAPPSESSION");
     expect(mocks.invoke).toHaveBeenCalledWith("app_reauth", { sessionId: "01JAPPSESSION" });
+  });
+});
+
+describe("デスクトップのつなぐサーバーと公開（T-103、T-105）", () => {
+  it("AC-15-10、AC-15-12 つなぐサーバーは Rust の命令で読み書きする", async () => {
+    const server = tauriServer();
+    await server.address();
+    await server.connect("https://kakitome.me.workers.dev");
+    await server.forget();
+    await server.updateNeed?.();
+    expect(mocks.invoke.mock.calls.slice(-4)).toEqual([
+      ["server_address"],
+      ["connect_server", { address: "https://kakitome.me.workers.dev" }],
+      ["forget_server"],
+      ["server_update_need"],
+    ]);
+  });
+
+  it("AC-15-2、AC-15-3 公開と、選んだアカウントは Rust の命令で渡す", async () => {
+    const publish = tauriPublish();
+    await publish.publish();
+    await publish.chooseAccount("acc1");
+    await publish.chooseAccount(null);
+    expect(mocks.invoke.mock.calls.slice(-3)).toEqual([
+      ["publish_server"],
+      ["choose_account", { id: "acc1" }],
+      ["choose_account", { id: null }],
+    ]);
+  });
+
+  it("AC-14-14 アプリの更新は、Rust の命令で確かめて入れる", async () => {
+    const updates = tauriAppUpdate();
+    await updates.check();
+    await updates.install();
+    expect(mocks.invoke.mock.calls.slice(-2)).toEqual([
+      ["check_app_update"],
+      ["install_app_update"],
+    ]);
+  });
+
+  it("T-108 更新は、更新の Rust の命令を呼ぶ", async () => {
+    await tauriPublish("update").publish();
+    expect(mocks.invoke.mock.calls.at(-1)).toEqual(["update_server"]);
+  });
+
+  it("AC-15-2 段階とアカウントの一覧は、Rust のイベントで受け取る", async () => {
+    mocks.listen.mockClear();
+    const publish = tauriPublish();
+    const off = publish.onStage(() => {});
+    publish.onAccounts(() => {});
+    expect(mocks.listen.mock.calls.map((call) => (call as unknown[])[0])).toEqual([
+      "kakitome://setup-stage",
+      "kakitome://setup-accounts",
+    ]);
+    off();
   });
 });

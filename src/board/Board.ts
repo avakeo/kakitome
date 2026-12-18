@@ -71,6 +71,7 @@ import {
   newToken,
   revokeSession,
   rotateAppTokens,
+  type SessionKind,
   type SessionListItem,
   type SessionView,
 } from "./sessions";
@@ -322,11 +323,12 @@ export class Board extends DurableObject<Env> {
   }
 
   /** トークンが有効なセッションのものなら、そのセッションを返す（AC-8-2、AC-8-4）。 */
-  async authenticate(token: string): Promise<SessionView | null> {
+  /** kind は、トークンの届き方（Cookie ならブラウザ、Bearer ならアプリ）。違う種類のセッションは通さない。 */
+  async authenticate(token: string, kind?: SessionKind): Promise<SessionView | null> {
     if (!isTokenShape(token)) return null;
     const tokenHash = await hashToken(token);
     return this.ctx.storage.transactionSync(() =>
-      findActiveSession(this.ctx.storage.sql, tokenHash, this.now()),
+      findActiveSession(this.ctx.storage.sql, tokenHash, this.now(), kind),
     );
   }
 
