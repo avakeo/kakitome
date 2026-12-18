@@ -56,4 +56,14 @@ describe("デスクトップアプリのリリース（T-98）", () => {
     expect(yml).toContain("pnpm run prepare:selfhost");
     expect(yml).toContain("secrets.TAURI_SIGNING_PRIVATE_KEY");
   });
+
+  it("T-98 下書きのリリースの ID は、作った API の応答から取り、取れなければ止める", () => {
+    const yml = readFileSync(join(root, ".github", "workflows", "release.yml"), "utf8");
+    // 作った直後の一覧には、新しい下書きがまだ載っていないことがある（v0.1.0 で ID が空になり、何も置かれなかった）
+    expect(yml).not.toMatch(/gh api "repos\/\$GITHUB_REPOSITORY\/releases" --jq "\.\[\]/);
+    expect(yml).toMatch(
+      /gh api --method POST "repos\/\$GITHUB_REPOSITORY\/releases"[^\n]*\\\n[\s\S]*?--jq \.id/,
+    );
+    expect(yml).toContain('test -n "$id"');
+  });
 });
