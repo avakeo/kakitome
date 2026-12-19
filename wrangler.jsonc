@@ -21,8 +21,10 @@
   // 画像の元の版と縮小版。公開しない（Worker を通してだけ取得する）
   "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "kakitome-images" }],
   // ログインの API（/api/auth/*）を IP ごとに 1 分 10 回までにする（design.md 7 章、src/server/rate-limit.ts）
+  // 送信用の鍵で送る API（/api/send）は、鍵ごとに 1 分 30 回までにする（design.md 16 章）
   "ratelimits": [
-    { "name": "AUTH_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }
+    { "name": "AUTH_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
+    { "name": "SEND_LIMITER", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } }
   ],
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Board"] }],
   // 本番（workers.dev）。pnpm run deploy は CLOUDFLARE_ENV=production でビルドする。
@@ -39,7 +41,8 @@
       },
       "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "kakitome-images" }],
       "ratelimits": [
-        { "name": "AUTH_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }
+        { "name": "AUTH_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
+        { "name": "SEND_LIMITER", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } }
       ]
     },
     // 配る形（デスクトップアプリが公開に使う。design.md 15 章）。アドレスは書かず、
@@ -53,7 +56,8 @@
       },
       "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "kakitome-images" }],
       "ratelimits": [
-        { "name": "AUTH_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }
+        { "name": "AUTH_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
+        { "name": "SEND_LIMITER", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } }
       ]
     }
   }

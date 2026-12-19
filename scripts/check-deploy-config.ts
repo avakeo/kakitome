@@ -18,6 +18,7 @@ const problems = [
     ? selfhostProblems(config as Parameters<typeof selfhostProblems>[0])
     : productionProblems(config as Parameters<typeof productionProblems>[0])),
   ...rateLimitProblems(config as Parameters<typeof rateLimitProblems>[0]),
+  ...rateLimitProblems(config as Parameters<typeof rateLimitProblems>[0], "SEND_LIMITER"),
 ];
 for (const problem of problems) console.error(problem);
 if (problems.length > 0) process.exit(1);

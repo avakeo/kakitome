@@ -10,11 +10,15 @@ import { problem } from "./problem";
 /** 項目、変更の一覧、設定の API（design.md 3 章）。 */
 export const itemRoutes = new Hono<AppEnv>();
 
-const INVALID = "本文の形が違います";
+export const INVALID = "本文の形が違います";
 
 /** Board の書き込みの結果を、応答か Problem Details に変える。 */
 function respond(c: Context<AppEnv>, result: WriteResult, status: 200 | 201 = 200) {
-  if (result.ok) return c.json(result.item, status);
+  return result.ok ? c.json(result.item, status) : writeProblem(c, result);
+}
+
+/** Board が断った理由を、Problem Details に変える。 */
+export function writeProblem(c: Context, result: Extract<WriteResult, { ok: false }>) {
   switch (result.error) {
     case "too-large":
       return problem(c, 413, "テキストが上限を超えています", {

@@ -20,6 +20,8 @@ const PUBLIC_PATHS = new Set([
   "/api/app/refresh",
   // WebSocket は Cookie かチケットを、ws-routes の中で確かめる（T-92）
   "/api/ws",
+  // 送信用の鍵を、send-routes の中で確かめる（T-116）
+  "/api/send",
 ]);
 
 /** Authorization: Bearer のアクセストークン。形が違えば null。 */

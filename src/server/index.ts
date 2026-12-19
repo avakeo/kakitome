@@ -10,6 +10,7 @@ import { imageRoutes } from "./image-routes";
 import { itemRoutes } from "./item-routes";
 import { limitAuth } from "./rate-limit";
 import { checkOrigin, securityHeaders } from "./security";
+import { sendKeyRoutes, sendRoutes } from "./send-routes";
 import { wsRoutes } from "./ws-routes";
 
 export { Board } from "../board/Board";
@@ -29,6 +30,8 @@ app.route("/api/app", appRoutes);
 app.route("/api", accountRoutes);
 app.route("/api", imageRoutes);
 app.route("/api", itemRoutes);
+app.route("/api", sendRoutes);
+app.route("/api", sendKeyRoutes);
 app.route("/api", wsRoutes);
 
 export default app;

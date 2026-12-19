@@ -29,6 +29,12 @@ const BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
 const APP_TOKEN_PATHS = new Set(["/api/app/token", "/api/app/refresh"]);
 
 /**
+ * iPhone の「ショートカット」が呼ぶ API。ブラウザではないので Origin が付かない。
+ * Cookie を見ず、送信用の鍵だけで確かめるので、CSRF の Origin の確認は要らない（design.md 16 章）。
+ */
+const SEND_PATH = "/api/send";
+
+/**
  * 書き込みの API は、Origin が自分のオリジンのときだけ受け付ける（CSRF。AC-8-2）。
  * 形の正しい Bearer のリクエストにはブラウザの資格情報がないので、Origin は確かめない（T-92）。
  * 本文は JSON かマルチパート（画像）だけにする。
@@ -37,7 +43,9 @@ export const checkOrigin: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (SAFE_METHODS.has(c.req.method)) return next();
   const origin = c.req.header("origin");
   const skipOrigin =
-    readBearerToken(c.req.header("authorization")) !== null || APP_TOKEN_PATHS.has(c.req.path);
+    readBearerToken(c.req.header("authorization")) !== null ||
+    APP_TOKEN_PATHS.has(c.req.path) ||
+    c.req.path === SEND_PATH;
   if (!skipOrigin && !isAllowedOrigin(c.env, origin)) {
     return problem(c, 403, "このオリジンからの書き込みは受け付けません");
   }

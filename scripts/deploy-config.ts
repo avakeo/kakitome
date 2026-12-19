@@ -78,17 +78,18 @@ export function selfhostProblems(config: { env?: { selfhost?: Env } }): string[]
 
 type RateLimits = { ratelimits?: { name: string }[] };
 
-/** ログインの API の Rate Limiting（AUTH_LIMITER）が、上と production と selfhost のどれにもあるか（design.md 7 章）。 */
+/** Rate Limiting の設定が、上と production と selfhost のどれにもあるか（design.md 7 章、16 章）。 */
 export function rateLimitProblems(
   config: RateLimits & { env?: { production?: RateLimits; selfhost?: RateLimits } },
+  limiter: "AUTH_LIMITER" | "SEND_LIMITER" = "AUTH_LIMITER",
 ): string[] {
   const has = (place?: RateLimits) =>
-    place?.ratelimits?.some((limit) => limit.name === "AUTH_LIMITER") ?? false;
+    place?.ratelimits?.some((limit) => limit.name === limiter) ?? false;
   const problems: string[] = [];
-  if (!has(config)) problems.push("wrangler.jsonc の ratelimits に AUTH_LIMITER がありません");
+  if (!has(config)) problems.push(`wrangler.jsonc の ratelimits に ${limiter} がありません`);
   for (const name of ["production", "selfhost"] as const) {
     if (!has(config.env?.[name])) {
-      problems.push(`env.${name} の ratelimits に AUTH_LIMITER がありません`);
+      problems.push(`env.${name} の ratelimits に ${limiter} がありません`);
     }
   }
   return problems;

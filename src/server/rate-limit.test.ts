@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import { AUTH_LIMIT_PERIOD, limitAuth } from "./rate-limit";
+import { AUTH_LIMIT_PERIOD, limitAuth, limitSend, SEND_LIMIT_PERIOD } from "./rate-limit";
 
 /** キーごとに数え、limit を超えたら断る偽の Rate Limiting。 */
 function fakeLimiter(limit: number) {
@@ -60,5 +60,32 @@ describe("ログインの API を IP ごとに絞る（design.md 7 章）", () =
     const send = appWith(limiter);
     expect((await send("/api/auth/login/verify")).status).toBe(200);
     expect(limiter.limit).not.toHaveBeenCalled();
+  });
+});
+
+describe("送信用の鍵ごとに絞る（design.md 16 章）", () => {
+  function sendWith(limiter: ReturnType<typeof fakeLimiter>) {
+    const app = new Hono<{
+      Bindings: { SEND_LIMITER: RateLimit };
+      Variables: { sendKey: { id: string; slot: number } };
+    }>();
+    app.use("*", async (c, next) => {
+      c.set("sendKey", { id: c.req.query("key") ?? "", slot: 0 });
+      await next();
+    });
+    app.post("/api/send", limitSend, (c) => c.text("ok"));
+    return (key: string) =>
+      app.request(`/api/send?key=${key}`, { method: "POST" }, { SEND_LIMITER: limiter });
+  }
+
+  it("AC-16-9 同じ鍵で上限を超えたら 429 で断り、ほかの鍵は断らない", async () => {
+    const limiter = fakeLimiter(1);
+    const send = sendWith(limiter);
+    expect((await send("a")).status).toBe(200);
+    const res = await send("a");
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe(String(SEND_LIMIT_PERIOD));
+    expect((await send("b")).status).toBe(200);
+    expect(limiter.limit).toHaveBeenCalledWith({ key: "b" });
   });
 });

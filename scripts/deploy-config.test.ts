@@ -110,4 +110,32 @@ describe("ログインの API の Rate Limiting の設定（design.md 7 章）",
       "env.selfhost の ratelimits に AUTH_LIMITER がありません",
     ]);
   });
+
+  it("AC-16-9 wrangler.jsonc は、上と production と selfhost のどれにも SEND_LIMITER があり、1 分 30 回までにする", () => {
+    const text = readFileSync(join(import.meta.dirname, "..", "wrangler.jsonc"), "utf8");
+    const config = parseJsonc(text) as Parameters<typeof rateLimitProblems>[0];
+    expect(rateLimitProblems(config, "SEND_LIMITER")).toEqual([]);
+    const send = {
+      name: "SEND_LIMITER",
+      namespace_id: "1002",
+      simple: { limit: 30, period: 60 },
+    };
+    for (const place of [config, config.env?.production, config.env?.selfhost]) {
+      expect(place?.ratelimits).toContainEqual(send);
+    }
+  });
+
+  it("AC-16-9 SEND_LIMITER がなければ止める", () => {
+    const places = { ratelimits: [limiter] };
+    expect(
+      rateLimitProblems(
+        { ...places, env: { production: places, selfhost: places } },
+        "SEND_LIMITER",
+      ),
+    ).toEqual([
+      "wrangler.jsonc の ratelimits に SEND_LIMITER がありません",
+      "env.production の ratelimits に SEND_LIMITER がありません",
+      "env.selfhost の ratelimits に SEND_LIMITER がありません",
+    ]);
+  });
 });

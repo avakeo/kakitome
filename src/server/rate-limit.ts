@@ -23,3 +23,22 @@ export const limitAuth = createMiddleware<{ Bindings: { AUTH_LIMITER: RateLimit 
     await next();
   },
 );
+
+/** wrangler.jsonc の SEND_LIMITER の period（秒）と合わせる。 */
+export const SEND_LIMIT_PERIOD = 60;
+
+/**
+ * 送信用の鍵で送る API（/api/send）を、鍵ごとに絞る（design.md 16 章）。
+ * 鍵が漏れたときに、項目を大量に足されるのを防ぐ。鍵を確かめたあとに使う。
+ */
+export const limitSend = createMiddleware<{
+  Bindings: { SEND_LIMITER: RateLimit };
+  Variables: { sendKey: { id: string; slot: number } };
+}>(async (c, next) => {
+  const { success } = await c.env.SEND_LIMITER.limit({ key: c.get("sendKey").id });
+  if (!success) {
+    c.header("retry-after", String(SEND_LIMIT_PERIOD));
+    return problem(c, 429, "送る回数が多すぎます。少し待ってから、もう一度送ってください");
+  }
+  await next();
+});
