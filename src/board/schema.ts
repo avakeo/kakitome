@@ -146,6 +146,18 @@ const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX ws_tickets_expires_at ON ws_tickets (expires_at);
   `,
+  // 5: 送信用の鍵（T-115）。項目の追加だけができるので、sessions には入れない
+  `
+  CREATE TABLE send_keys (
+    id TEXT PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    label TEXT NOT NULL,
+    slot INTEGER NOT NULL CHECK (slot BETWEEN 0 AND 6),
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER,
+    revoked_at INTEGER
+  );
+  `,
 ];
 
 /** スキーマの版の数（テストで使う）。 */

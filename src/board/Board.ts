@@ -24,6 +24,7 @@ import {
   findAliveImageMime,
   insertImage,
   insertText,
+  isSlot,
   type NewImage,
   type NewText,
   readChanges,
@@ -55,6 +56,14 @@ import {
   useRecoveryCode,
 } from "./recovery";
 import { migrate } from "./schema";
+import {
+  insertSendKey,
+  listActiveSendKeys,
+  revokeSendKey,
+  type SendKeyView,
+  sendKeyLabel,
+  useSendKey,
+} from "./send-keys";
 import {
   findActiveSession,
   findActiveSessionById,
@@ -123,6 +132,11 @@ export type RecoveryLoginResult =
   | { ok: false; error: "invalid-code" };
 
 export type ReauthRequired = { ok: false; error: "reauth-required" };
+
+export type CreateSendKeyResult =
+  | { ok: true; token: string; key: SendKeyView }
+  | ReauthRequired
+  | { ok: false; error: "invalid-label" | "invalid-slot" | "too-many" };
 
 export type AppTokens = { accessToken: string; refreshToken: string; expiresIn: number };
 
@@ -876,6 +890,49 @@ export class Board extends DurableObject<Env> {
     });
     if (result.ok) this.closeSockets(targetId);
     return result;
+  }
+
+  /**
+   * 送信用の鍵を作り、生の鍵を 1 回だけ返す。直近 5 分以内に確かめ直したセッションだけができる
+   * （AC-16-8、AC-16-12）。
+   */
+  async createSendKey(
+    sessionId: string,
+    input: { label: unknown; slot: unknown },
+  ): Promise<CreateSendKeyResult> {
+    const label = sendKeyLabel(input.label);
+    if (label === null) return { ok: false, error: "invalid-label" };
+    const slot = input.slot;
+    if (!isSlot(slot)) return { ok: false, error: "invalid-slot" };
+    const token = newToken();
+    const tokenHash = await hashToken(token);
+    const sql = this.ctx.storage.sql;
+    return this.ctx.storage.transactionSync((): CreateSendKeyResult => {
+      const now = this.now();
+      if (!hasFreshReauth(sql, sessionId, now)) return { ok: false, error: "reauth-required" };
+      const key = insertSendKey(sql, { tokenHash, label, slot }, now);
+      return key ? { ok: true, token, key } : { ok: false, error: "too-many" };
+    });
+  }
+
+  /** 送信用の鍵が有効なら、鍵の ID と送る先のスロットを返す（AC-16-9）。 */
+  async authenticateSendKey(token: string): Promise<{ id: string; slot: number } | null> {
+    if (!isTokenShape(token)) return null;
+    const tokenHash = await hashToken(token);
+    return this.ctx.storage.transactionSync(() =>
+      useSendKey(this.ctx.storage.sql, tokenHash, this.now()),
+    );
+  }
+
+  listSendKeys(): SendKeyView[] {
+    return listActiveSendKeys(this.ctx.storage.sql, this.now());
+  }
+
+  /** 送信用の鍵を無効にする。漏れたときにすぐ止められるよう、確かめ直しは要らない（AC-16-11）。 */
+  revokeSendKey(id: string): boolean {
+    return this.ctx.storage.transactionSync(() =>
+      revokeSendKey(this.ctx.storage.sql, id, this.now()),
+    );
   }
 
   getChanges(since: number): Changes {

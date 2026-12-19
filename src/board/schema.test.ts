@@ -12,6 +12,7 @@ const EXPECTED_TABLES = [
   "meta",
   "recovery_codes",
   "schema_migrations",
+  "send_keys",
   "sessions",
   "settings",
   "used_refresh_tokens",
@@ -76,6 +77,30 @@ describe("Board のスキーマ", () => {
     });
   });
 
+  it("AC-16-12 版 4 のデータに版 5 を当てると、送信用の鍵の表ができ、セッションと項目は残る", async () => {
+    const stub = env.BOARD.get(env.BOARD.idFromName("schema-v5"));
+    await runInDurableObject(stub, (_instance, state) => {
+      const sql = state.storage.sql;
+      // 版 4 の形に戻し、セッションと項目を 1 つずつ置く
+      sql.exec("DROP TABLE send_keys");
+      sql.exec("DELETE FROM schema_migrations WHERE version >= 5");
+      sql.exec(
+        `INSERT INTO sessions (id, token_hash, label, created_at, last_used_at, expires_at)
+         VALUES ('old', 'hash', 'Mac', 1, 1, 10)`,
+      );
+      sql.exec(
+        `INSERT INTO items (id, slot, kind, body, lifetime, expires_at, created_at, updated_at, seq)
+         VALUES ('old', 0, 'text', '版 4 のメモ', '24h', 10, 1, 1, 1)`,
+      );
+
+      migrate(state.storage);
+
+      expect(tableNames(sql)).toEqual(EXPECTED_TABLES);
+      expect(sql.exec("SELECT id FROM sessions").toArray()).toEqual([{ id: "old" }]);
+      expect(sql.exec("SELECT body FROM items").toArray()).toEqual([{ body: "版 4 のメモ" }]);
+    });
+  });
+
   it("AC-6-1 版 2 で寿命の値を増やしても、版 1 で置いた項目は残る", async () => {
     const stub = env.BOARD.get(env.BOARD.idFromName("schema-v2"));
     await runInDurableObject(stub, (_instance, state) => {
@@ -101,7 +126,8 @@ describe("Board のスキーマ", () => {
         CREATE INDEX items_seq ON items (seq);
         CREATE INDEX items_expires_at ON items (expires_at);
       `);
-      // 版 3・版 4 で足した欄と表を落として、版 2 の形に戻す
+      // 版 3 から後で足した欄と表を落として、版 1 の形に戻す
+      sql.exec("DROP TABLE send_keys");
       sql.exec("DROP TABLE app_codes");
       sql.exec("DROP TABLE used_refresh_tokens");
       sql.exec("DROP TABLE ws_tickets");

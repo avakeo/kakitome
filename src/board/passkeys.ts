@@ -48,6 +48,7 @@ export function resetAuth(sql: SqlStorage): void {
     "app_codes",
     "used_refresh_tokens",
     "ws_tickets",
+    "send_keys",
   ]) {
     sql.exec(`DELETE FROM ${table}`);
   }

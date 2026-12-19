@@ -139,8 +139,8 @@ function rejectText(checked: Exclude<TextValidation, { ok: true }>): WriteResult
     : { ok: false, error: "blank" };
 }
 
-function isSlot(slot: number): boolean {
-  return Number.isInteger(slot) && slot >= 0 && slot <= 6;
+export function isSlot(slot: unknown): slot is number {
+  return typeof slot === "number" && Number.isInteger(slot) && slot >= 0 && slot <= 6;
 }
 
 function insertRow(sql: SqlStorage, row: ItemRow): void {
