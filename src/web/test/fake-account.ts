@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import { DEFAULT_SETTINGS, type Settings } from "../../domain/validation";
-import type { Account, PasskeyView, SessionView } from "../account";
+import type { Account, PasskeyView, SendKeyView, SessionView } from "../account";
 import { NOW } from "./items";
 
 /** 画面のテストで使う Account。中に一覧を持ち、操作に合わせて変える。 */
@@ -25,6 +25,16 @@ export function fakeAccount(overrides: Partial<Account> = {}) {
       lastUsedAt: NOW - 600_000,
       current: false,
     },
+  ];
+  let sendKeys: SendKeyView[] = [
+    {
+      id: "k1",
+      label: "iPhone",
+      slot: 1,
+      createdAt: NOW - 86_400_000,
+      lastUsedAt: NOW - 60_000,
+    },
+    { id: "k2", label: "古い iPhone", slot: 0, createdAt: NOW - 3_600_000, lastUsedAt: null },
   ];
   const ok = <T>(value: T) => ({ ok: true as const, value });
   const account: Account = {
@@ -51,6 +61,16 @@ export function fakeAccount(overrides: Partial<Account> = {}) {
     listSessions: vi.fn(async () => ok(sessions)),
     revokeSession: vi.fn(async (id: string) => {
       sessions = sessions.filter((s) => s.id !== id);
+      return ok(undefined);
+    }),
+    listSendKeys: vi.fn(async () => ok(sendKeys)),
+    createSendKey: vi.fn(async (input: { label: string; slot: number }) => {
+      const key = { id: "k3", ...input, createdAt: NOW, lastUsedAt: null };
+      sendKeys = [...sendKeys, key];
+      return ok({ token: "k".repeat(43), key });
+    }),
+    revokeSendKey: vi.fn(async (id: string) => {
+      sendKeys = sendKeys.filter((k) => k.id !== id);
       return ok(undefined);
     }),
     reauth: vi.fn(async () => ({ ok: true as const })),

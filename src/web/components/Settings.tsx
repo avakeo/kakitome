@@ -24,6 +24,7 @@ import { ENTER_MODES, type EnterMode } from "../enter-mode";
 import { formatDateTime } from "../format";
 import { SLOT_COUNT } from "../slots";
 import { RecoveryCodes } from "./RecoveryCodes";
+import { SendKeys } from "./SendKeys";
 
 type Props = {
   account: Account;
@@ -32,6 +33,8 @@ type Props = {
   /** この端末の Enter の動き。サーバーには置かない（AC-12-6）。 */
   enterMode: EnterMode;
   onEnterModeChange: (mode: EnterMode) => void;
+  /** 送信用の鍵をコピーする。渡さなければブラウザのクリップボードを使う。 */
+  copyText?: ((text: string) => Promise<void>) | undefined;
   /** デスクトップだけ。自動起動の切り替え（AC-14-12）。 */
   autostart?: Autostart | undefined;
   /** デスクトップだけ。パスキーの追加と削除は、ブラウザで設定を開いて行う（AC-14-4）。 */
@@ -65,6 +68,7 @@ export function Settings({
   onLoggedOut,
   enterMode,
   onEnterModeChange,
+  copyText = (text) => navigator.clipboard.writeText(text),
   autostart,
   onOpenPasskeyInBrowser,
   server,
@@ -404,6 +408,8 @@ export function Settings({
           回復コードを作り直す
         </button>
       </section>
+
+      <SendKeys account={account} withReauth={withReauth} copyText={copyText} />
 
       <section>
         <h2>ログイン中の端末</h2>

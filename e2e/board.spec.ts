@@ -148,3 +148,37 @@ test("AC-13-2 ほかの端末のセッションを無効にすると、その端
 
   await device.close();
 });
+
+test("AC-16-9 AC-16-11 設定の画面で作った鍵で送ると、決めたスロットに出る。無効にすると 401 になる", async ({
+  playwright,
+}) => {
+  // 設定の画面を開き直す
+  await ownerPage.goto("/");
+  await waitForBoard(ownerPage);
+  await ownerPage.getByRole("button", { name: "設定" }).click();
+  await ownerPage.getByLabel("鍵の名前").fill("iPhone");
+  await ownerPage.getByLabel("鍵の送る先").selectOption("2");
+  await ownerPage.getByRole("button", { name: "鍵を作る" }).click();
+  const key = (await ownerPage.locator("code.send-key").textContent()) ?? "";
+  expect(key).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  await ownerPage.getByRole("button", { name: "鍵を保存しました" }).click();
+  await expect(ownerPage.getByText(key)).toHaveCount(0);
+
+  // 「ショートカット」と同じく、Cookie を持たないところから送る
+  const shortcut = await playwright.request.newContext({
+    baseURL: new URL(ownerPage.url()).origin,
+    extraHTTPHeaders: { authorization: `Bearer ${key}` },
+  });
+  const sent = await shortcut.post("/api/send", { data: { text: "iPhone から送ったメモ" } });
+  expect(sent.status()).toBe(201);
+
+  await ownerPage.getByRole("button", { name: "閉じる" }).click();
+  await ownerPage.getByRole("button", { name: /スロット 3/ }).click();
+  await expect(item(ownerPage, "iPhone から送ったメモ")).toBeVisible({ timeout: SYNC_MS });
+
+  await ownerPage.getByRole("button", { name: "設定" }).click();
+  await ownerPage.getByRole("button", { name: "iPhone の鍵を無効にする" }).click();
+  await expect(ownerPage.getByRole("button", { name: "iPhone の鍵を無効にする" })).toHaveCount(0);
+  expect((await shortcut.post("/api/send", { data: { text: "もう送れない" } })).status()).toBe(401);
+  await shortcut.dispose();
+});

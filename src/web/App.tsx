@@ -295,6 +295,7 @@ export function App({
         onLoggedOut={() => onUnauthorized?.()}
         enterMode={enterMode}
         onEnterModeChange={changeEnterMode}
+        copyText={clipboard ? (text) => clipboard.writeText(text) : undefined}
         autostart={autostart}
         desktopSettings={desktopSettings}
         onOpenPasskeyInBrowser={

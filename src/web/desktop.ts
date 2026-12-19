@@ -221,6 +221,9 @@ export function createDesktopAccount(config: DesktopConfig): Account {
     regenerateRecoveryCodes: () => call("POST", "/api/recovery-codes", {}),
     listSessions,
     revokeSession: (id) => call("DELETE", `/api/sessions/${encodeURIComponent(id)}`),
+    listSendKeys: () => call("GET", "/api/send-keys"),
+    createSendKey: (input) => call("POST", "/api/send-keys", input),
+    revokeSendKey: (id) => call("DELETE", `/api/send-keys/${encodeURIComponent(id)}`),
     async reauth(): Promise<AuthResult> {
       const sessions = await listSessions();
       if (!sessions.ok) return { ok: false, message: authMessage(sessions.problem) };

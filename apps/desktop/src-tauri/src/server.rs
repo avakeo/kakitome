@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 /// アプリと Worker で合わせる API の版（src/domain/version.ts と合わせる）。
-pub const API_VERSION: u32 = 1;
+pub const API_VERSION: u32 = 2;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ServerError {

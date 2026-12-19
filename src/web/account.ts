@@ -16,6 +16,13 @@ export type SessionView = {
   lastUsedAt: number;
   current: boolean;
 };
+export type SendKeyView = {
+  id: string;
+  label: string;
+  slot: number;
+  createdAt: number;
+  lastUsedAt: number | null;
+};
 
 /** 設定の画面から呼ぶ操作。確かめ直しが要る操作は、要るときに 403 を返す。テストでは偽物に差し替える。 */
 export interface Account {
@@ -27,6 +34,13 @@ export interface Account {
   regenerateRecoveryCodes(): Promise<ApiResult<{ recoveryCodes: string[] }>>;
   listSessions(): Promise<ApiResult<SessionView[]>>;
   revokeSession(id: string): Promise<ApiResult<undefined>>;
+  listSendKeys(): Promise<ApiResult<SendKeyView[]>>;
+  /** 送信用の鍵を作る。生の鍵（token）が返るのは、この 1 回だけ（AC-16-8）。 */
+  createSendKey(input: {
+    label: string;
+    slot: number;
+  }): Promise<ApiResult<{ token: string; key: SendKeyView }>>;
+  revokeSendKey(id: string): Promise<ApiResult<undefined>>;
   /** パスキーで確かめ直す。5 分のあいだ、確かめ直しが要る操作ができる。 */
   reauth(): Promise<AuthResult>;
   logout(): Promise<ApiResult<undefined>>;
@@ -39,7 +53,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<Ap
       headers: body === undefined ? {} : { "content-type": "application/json" },
       body: body === undefined ? null : JSON.stringify(body),
     });
-    if (res.status === 201 || res.status === 204) return { ok: true, value: undefined as T };
+    if (res.status === 204) return { ok: true, value: undefined as T };
     const json: unknown = await res.json().catch(() => ({}));
     if (!res.ok) return { ok: false, problem: { status: res.status, ...(json as object) } };
     return { ok: true, value: json as T };
@@ -73,6 +87,9 @@ export const browserAccount: Account = {
   regenerateRecoveryCodes: () => call("POST", "/api/recovery-codes", {}),
   listSessions: () => call("GET", "/api/sessions"),
   revokeSession: (id) => call("DELETE", `/api/sessions/${encodeURIComponent(id)}`),
+  listSendKeys: () => call("GET", "/api/send-keys"),
+  createSendKey: (input) => call("POST", "/api/send-keys", input),
+  revokeSendKey: (id) => call("DELETE", `/api/send-keys/${encodeURIComponent(id)}`),
   async reauth() {
     const options = await call<unknown>("POST", "/api/auth/reauth/options", {});
     if (!options.ok) return { ok: false, message: authMessage(options.problem) };

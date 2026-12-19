@@ -218,6 +218,21 @@ describe("デスクトップの設定の操作（修正1）", () => {
     expect((init.headers as Record<string, string>).authorization).toBe("Bearer T1");
   });
 
+  it("AC-16-8 アプリの設定の画面からも、送信用の鍵を作れる", async () => {
+    const value = {
+      token: "t",
+      key: { id: "k1", label: "iPhone", slot: 1, createdAt: 1, lastUsedAt: null },
+    };
+    const fetch = vi.fn(async () => json(value, 201));
+    const { config } = setUp({ fetch });
+    const account = createDesktopAccount(config);
+
+    expect(await account.createSendKey({ label: "iPhone", slot: 1 })).toEqual({ ok: true, value });
+    const [url, init] = call(fetch);
+    expect(url).toBe(`${BASE}/api/send-keys`);
+    expect(init.method).toBe("POST");
+  });
+
   it("AC-14-10 確かめ直しに失敗したら、理由を出す", async () => {
     const fetch = vi.fn(async () =>
       json([{ id: "01JAPPSESSION", label: "app", createdAt: 1, lastUsedAt: 1, current: true }]),
