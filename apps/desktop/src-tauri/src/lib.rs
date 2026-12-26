@@ -13,6 +13,7 @@ use tauri_plugin_store::StoreExt;
 
 pub mod auth;
 pub mod clipboard_send;
+mod dock;
 mod selfhost;
 pub mod server;
 pub mod settings;
@@ -389,9 +390,12 @@ fn main_window_visible(app: &AppHandle) -> bool {
 /// 窓をアイコンのそばに出す（AC-14-2）。トレイの位置がまだ分からなければ画面の真ん中。
 fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-        if window
-            .move_window_constrained(Position::TrayCenter)
-            .is_err()
+        // Windows は、タスクバーのすぐ上に付ける（AC-14-20）
+        let docked = cfg!(windows) && dock::move_to_bottom(app, &window, TRAY_ID);
+        if !docked
+            && window
+                .move_window_constrained(Position::TrayCenter)
+                .is_err()
         {
             let _ = window.move_window(Position::Center);
         }
