@@ -16,7 +16,7 @@ import type { DesktopSettingsStore } from "./desktop-settings";
 import { type EnterMode, loadEnterMode, saveEnterMode } from "./enter-mode";
 import { type ImageDeps, prepareImage } from "./image-prep";
 import { messageFor } from "./messages";
-import { loadSlot, saveSlot } from "./slots";
+import { loadSlot, saveSlot, slotFromKey } from "./slots";
 import { Sync } from "./sync";
 import { useNow } from "./use-now";
 import { useSync, type Visibility } from "./use-sync";
@@ -138,6 +138,20 @@ export function App({
     setSlot(next);
     saveSlot(localStorage, next);
   };
+
+  /** Shift+Tab などで隣のスロットに移る（AC-1-7）。設定の画面では動かさない。 */
+  const onSlotKeyRef = useRef<(event: KeyboardEvent) => void>(() => {});
+  onSlotKeyRef.current = (event) => {
+    const next = view === "board" ? slotFromKey(event, slot) : null;
+    if (next === null) return;
+    event.preventDefault();
+    select(next);
+  };
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => onSlotKeyRef.current(event);
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const addText = async (body: string, lifetime: Lifetime | undefined): Promise<AddResult> => {
     const result = await api.addText({ id: ulid(Date.now()), slot, body, lifetime });

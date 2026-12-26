@@ -33,6 +33,57 @@ describe("App（T-60）", () => {
       "true",
     );
   });
+
+  const currentSlot = () =>
+    screen
+      .getAllByRole("button", { name: /^スロット / })
+      .filter((dot) => dot.getAttribute("aria-pressed") === "true")
+      .map((dot) => dot.getAttribute("aria-label"));
+
+  it("AC-1-7 Ctrl+Tab で右隣、Ctrl+Shift+Tab で左隣のスロットに切り替わり、端では反対側に回る", () => {
+    render(<App sync={fakeSync().sync} />);
+    const input = screen.getByRole("textbox");
+    fireEvent.input(input, { target: { value: "書きかけ" } });
+
+    expect(fireEvent.keyDown(input, { key: "Tab", ctrlKey: true })).toBe(false);
+    expect(currentSlot()).toEqual(["スロット 2"]);
+    fireEvent.keyDown(input, { key: "Tab", ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(input, { key: "Tab", ctrlKey: true, shiftKey: true });
+    expect(currentSlot()).toEqual(["スロット 7"]);
+    fireEvent.keyDown(input, { key: "Tab", ctrlKey: true });
+    expect(currentSlot()).toEqual(["スロット 1"]);
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("書きかけ");
+  });
+
+  it("AC-1-7 Shift+Tab で右隣のスロットに切り替わり、7 つ目の次は 1 つ目に戻る", () => {
+    render(<App sync={fakeSync().sync} />);
+    const input = screen.getByRole("textbox");
+    expect(fireEvent.keyDown(input, { key: "Tab", shiftKey: true })).toBe(false);
+    expect(currentSlot()).toEqual(["スロット 2"]);
+    for (let i = 0; i < 6; i++) fireEvent.keyDown(input, { key: "Tab", shiftKey: true });
+    expect(currentSlot()).toEqual(["スロット 1"]);
+  });
+
+  it("AC-1-7 日本語の変換中の Shift+Tab では、スロットを切り替えない", () => {
+    render(<App sync={fakeSync().sync} />);
+    const input = screen.getByRole("textbox");
+    fireEvent.keyDown(input, { key: "Tab", shiftKey: true, isComposing: true });
+    fireEvent.keyDown(input, { key: "Tab", shiftKey: true, keyCode: 229 });
+    expect(currentSlot()).toEqual(["スロット 1"]);
+  });
+
+  it("AC-1-7 Tab だけ、ほかの修飾キー、設定の画面では、スロットを切り替えない", () => {
+    render(<App sync={fakeSync().sync} account={fakeAccount()} />);
+    expect(fireEvent.keyDown(document.body, { key: "Tab" })).toBe(true);
+    fireEvent.keyDown(document.body, { key: "Tab", ctrlKey: true, altKey: true });
+    fireEvent.keyDown(document.body, { key: "Tab", ctrlKey: true, metaKey: true });
+    expect(currentSlot()).toEqual(["スロット 1"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "設定" }));
+    fireEvent.keyDown(document.body, { key: "Tab", ctrlKey: true });
+    fireEvent.click(screen.getByRole("button", { name: /戻る|閉じる/ }));
+    expect(currentSlot()).toEqual(["スロット 1"]);
+  });
 });
 
 function setVisibility(state: "visible" | "hidden") {
