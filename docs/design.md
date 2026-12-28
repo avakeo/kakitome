@@ -453,7 +453,7 @@ ADR-8、ADR-9 で決めた形。受け入れ条件は spec.md の F14。ここ�
 
 | 部品 | 使うもの | 役割 |
 |---|---|---|
-| トレイと窓 | Tauri の tray、tauri-plugin-positioner | アイコンのそばに、枠のない窓を出す。窓の外を押したら隠す。mac は Dock に出さない（ActivationPolicy::Accessory） |
+| トレイと窓 | Tauri の tray、tauri-plugin-positioner | アイコンのそばに、枠のない窓を出す。窓の外を押したら隠す。Windows の窓は、画面の作業領域（タスクバーを除いた部分）の下の端に付ける（AC-14-20）。mac は Dock に出さない（ActivationPolicy::Accessory） |
 | ショートカットキー | tauri-plugin-global-shortcut | Cmd+Shift+K（Windows は Ctrl+Shift+K）で開け閉めする（AC-14-3）。Cmd+Shift+J（Windows は Ctrl+Shift+J）でクリップボードを送る（AC-14-15）。どちらも設定で変えられる（AC-14-19） |
 | 自動起動 | tauri-plugin-autostart | 設定で切れる（AC-14-12） |
 | クリップボード | tauri-plugin-clipboard-manager | テキストと画像をコピーする（AC-14-5）。WebView のクリップボードは、OS によって画像を扱えないため |
