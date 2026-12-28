@@ -1,0 +1,60 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kakitome",
+  "main": "src/server/index.ts",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "observability": { "enabled": true },
+  // パスキーを結び付けるドメインと、受け付けるオリジン（カンマ区切り）。公開するときに書き換える
+  "vars": {
+    "RP_ID": "localhost",
+    "ORIGINS": "http://localhost:5173"
+  },
+  // 最初のパスキーを登録するための設定トークン。.dev.vars と wrangler secret put で入れる
+  "secrets": { "required": ["SETUP_TOKEN"] },
+  "durable_objects": {
+    "bindings": [{ "name": "BOARD", "class_name": "Board" }]
+  },
+  // 画像の元の版と縮小版。公開しない（Worker を通してだけ取得する）
+  "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "kakitome-images" }],
+  // ログインの API（/api/auth/*）を IP ごとに 1 分 10 回までにする（design.md 7 章、src/server/rate-limit.ts）
+  "ratelimits": [
+    { "name": "AUTH_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }
+  ],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Board"] }],
+  // 本番（workers.dev）。pnpm run deploy は CLOUDFLARE_ENV=production でビルドする。
+  // vars、durable_objects、r2_buckets、ratelimits は env に引き継がれないので、ここにも書く
+  "env": {
+    "production": {
+      "name": "kakitome",
+      "vars": {
+        "RP_ID": "kakitome.avakeo.workers.dev",
+        "ORIGINS": "https://kakitome.avakeo.workers.dev"
+      },
+      "durable_objects": {
+        "bindings": [{ "name": "BOARD", "class_name": "Board" }]
+      },
+      "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "kakitome-images" }],
+      "ratelimits": [
+        { "name": "AUTH_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }
+      ]
+    },
+    // 配る形（デスクトップアプリが公開に使う。design.md 15 章）。アドレスは書かず、
+    // アプリが wrangler deploy --var RP_ID:... --var ORIGINS:... で渡す。渡さなければ Worker は 503 を返す
+    "selfhost": {
+      "name": "kakitome",
+      "vars": {},
+      "secrets": { "required": ["SETUP_TOKEN"] },
+      "durable_objects": {
+        "bindings": [{ "name": "BOARD", "class_name": "Board" }]
+      },
+      "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "kakitome-images" }],
+      "ratelimits": [
+        { "name": "AUTH_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }
+      ]
+    }
+  }
+}
